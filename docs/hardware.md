@@ -6,7 +6,21 @@ Execute `python3 scripts/diagnostico.py` com ADB disponível. Se mais de um disp
 
 A consulta é somente leitura. A listagem `adb devices -l` fica apenas em memória; cada comando de shell usa `adb -t ID`. O script não imprime nem grava serial, nome pessoal, rede, chave, resposta bruta, dump ou arquivo local privado. Só mostra campos escolhidos. Não oferece REPL nem altera configurações. Erros não exibem mensagens de ADB nem saída do aparelho. Se uma consulta falhar ou não trouxer valor permitido, o relatório informa `indisponível`.
 
-## Referência coletada ao vivo
+## Medições de referência
+
+Medições coletadas via ADB e ferramentas locais em 25/12/2026, antes de instalar programas. Os valores variam ao longo do uso. A ABI `arm64-v8a` confirma suporte a ARM64.
+
+- **Host:** Acer Aspire A515-45; Debian GNU/Linux 13 trixie, x86_64; kernel `6.12.115+deb13.1-amd64`; memória total `11581356 KiB`; SSD `476,9 GiB`; ADB `1.0.41`, `34.0.5-debian`.
+- **Tablet:** Multilaser `M8_4G`; Android 13, SDK 33, patch `2025-08-05`; kernel `4.19.191 aarch64`; SoC `MT6762` (Mediatek), hardware `mt8768`, plataforma `mt6765`; 8 CPUs `0xd03`; ABIs `arm64-v8a,armeabi-v7a,armeabi`; tela `800x1280`.
+- **Memória:** total `1850784 KiB`, disponível `794488 KiB`; swap total `1388084 KiB`, livre `897260 KiB`.
+- **Armazenamento:** `/data`, total `24095712 KiB`, disponível `17945248 KiB`; capacidade nominal `32 GB`.
+- **Bateria:** nível `14%`, carregando por USB, health `2`, `3838 mV`, `38,1 °C`.
+- **Limites:** `low_ram=true`; Doze leve e profundo habilitados e `ACTIVE` enquanto carregava; economia `0`; `max_cached_processes=32`; `background_settle_time=60000`.
+- **Segurança:** `no_install_unknown_sources` relatado pelo sistema. Isso não permite inferir efetividade para shell.
+- **Programas:** Chrome `158.0.8127.107`; WebView `159.0.8154.107`; `pm list packages -u com.termux` vazio. Termux e Termux:Boot não estavam instalados antes da instalação.
+
+
+## Segunda coleta pelo script
 
 Saída capturada diretamente do tablet via ADB em 25/12/2026. Valores voláteis refletem o momento da coleta. Nenhuma configuração foi alterada.
 
@@ -22,4 +36,4 @@ O relatório atual pode divergir desta referência. A coleta não instala nem re
 
 ## Reversão
 
-Nenhuma alteração de configuração ou instalação é feita; não há reversão necessária. Para remover o utilitário, apague `scripts/diagnostico.py`, `testes/test_diagnostico.py` e esta documentação, e reverta as referências em README e changelog.
+Nenhuma alteração de configuração ou instalação é feita; não há reversão necessária. Para encerrar o acesso USB, desconecte o cabo e desative a depuração USB nas opções do desenvolvedor.
