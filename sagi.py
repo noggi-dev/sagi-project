@@ -173,17 +173,10 @@ STATE_APPLICATION_ID = 0x53414749
 
 def increment_startup(path):
     path = Path(path)
-    for directory in (path.parent.parent.parent, path.parent.parent):
-        info = directory.lstat()
-        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+    for directory in (path.parent.parent.parent, path.parent.parent, path.parent):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if not stat.S_ISDIR(directory.lstat().st_mode):
             raise OSError('Pasta de estado local insegura.')
-    try:
-        path.parent.mkdir(mode=0o700)
-    except FileExistsError:
-        pass
-    info = path.parent.lstat()
-    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
-        raise OSError('Pasta de estado local insegura.')
     if path.parent.stat().st_mode & 0o077:
         raise OSError('Pasta de estado local deve ser privada.')
     try:

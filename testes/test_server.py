@@ -36,6 +36,12 @@ class Bridge(unittest.TestCase):
             self.assertEqual(post({'text':'Oi'})[0],503)
             self.assertEqual(send.call_count,2)
 
+    def test_fresh_termux_home(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home)/'.local/share/sagi/estado.sqlite3'
+            self.assertEqual(sagi.increment_startup(path), 1)
+
     def test_offline_local_state_persists_successful_starts_only(self):
         import sqlite3, tempfile
         from pathlib import Path
