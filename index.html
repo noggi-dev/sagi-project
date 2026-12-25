@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#040411">
+<title>Sagi ↗</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#040411;color:#f5f5fc;font:16px system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#world{position:fixed;inset:0;overflow:hidden;touch-action:none;background:radial-gradient(ellipse at 50% 54%,#191237 0%,#09091b 47%,#040411 75%)}
+#sky{position:absolute;inset:0;pointer-events:none;transition:opacity .45s}
+#sky i{position:absolute;background:#6f61ec;opacity:.6;transform:rotate(45deg);width:4px;height:4px}
+#sky i:nth-child(3n){background:#21ebda;width:3px;height:3px}
+#sky i:nth-child(7n){background:#ff5d21;width:6px;height:6px}
+#sprite{position:absolute;top:50%;left:50%;width:min(104vw,103vh);height:min(104vw,103vh);transform:translate(-50%,-50%);transition:top .65s cubic-bezier(.22,.77,.16,1),left .65s cubic-bezier(.22,.77,.16,1),width .65s ease,height .65s ease;z-index:2;cursor:pointer;outline-offset:-14px;touch-action:none}
+#sagi{width:100%;height:100%;display:block;pointer-events:none;overflow:visible;mask-image:none}
+#sprite:focus-visible{outline:2px dotted #44f9e6;border-radius:50%}
+#sprite:focus:not(:focus-visible){outline:none}
+#caption{position:absolute;z-index:4;bottom:6%;left:50%;transform:translateX(-50%) translateY(6px);max-width:90%;width:max-content;text-align:center;background:#08091bf7;border-radius:16px;padding:12px 20px;font-size:clamp(15px,2vw,20px);font-weight:600;line-height:1.42;opacity:0;transition:opacity .17s,transform .17s;pointer-events:none;white-space:pre-line}
+#caption.on{opacity:1;transform:translateX(-50%)}
+#caption.live{border-bottom:3px solid #2cebd2}
+#lab{position:absolute;inset:0;overflow:auto;touch-action:pan-y;padding:clamp(23px,6vw,88px) 8vw max(24vh,160px);visibility:hidden;opacity:0;transition:opacity .36s,visibility .36s;scrollbar-width:thin}
+.lab #world{touch-action:pan-y}.lab #sky{opacity:.1}
+.lab #lab{opacity:1;visibility:visible;transition-delay:.24s}
+.lab #sprite{width:clamp(104px,21vmin,196px);height:clamp(104px,21vmin,196px);left:calc(100% - clamp(52px,10.5vmin,98px) - 12px);top:calc(100% - clamp(52px,10.5vmin,98px) - 12px)}
+.lab #caption{max-width:calc(100% - clamp(104px,21vmin,196px) - 40px);left:12px;transform:none;font-size:15px}
+main{max-width:990px;margin:auto}
+header,.stat,dl,header div{display:flex;align-items:center;justify-content:space-between}
+header,dt,h2,.tag{font:bold 12px/1.4 monospace;text-transform:uppercase;letter-spacing:.1em}
+header{color:#45fbe2}
+header div{gap:9px}
+header div:before{content:"";width:8px;height:8px;border-radius:50%;background:#45fbe2;box-shadow:0 0 10px #1cf5cb}
+h1{margin:.4em 0 .34em;font-size:clamp(48px,8vw,100px);line-height:1.06;letter-spacing:-.06em}
+h1 b{color:#ff581e}
+p{color:#bebbd6;line-height:1.5;margin:0 0 2em}
+dl{align-items:flex-start;gap:18px;margin:30px 0 38px;flex-wrap:wrap}
+dt,h2{color:#9d9ebd}
+dd{margin:6px 0 0;font-weight:600;font-size:clamp(22px,3.5vw,40px);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+h2{margin-top:0}
+.stat{padding:16px 0;border-top:1px solid #2e3049;gap:18px;font-size:clamp(16px,2vw,21px)}
+.tag{color:#c4bfd8;letter-spacing:.02em;text-align:right;font-size:12px}
+.active{color:#45fbe2}
+#lab p:last-child{margin-top:24px;font-size:14px}
+@media(min-aspect-ratio:1/1){body:not(.lab) #sagi{mask-image:none;-webkit-mask-image:none}body:not(.lab) #sprite{top:51.5%}}
+@media(max-width:580px){header,dt,h2,.tag{font-size:11px}#lab{padding-left:6vw;padding-right:6vw}dl{margin:24px 0;gap:20px}dd{font-size:21px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#entry{position:absolute;z-index:6;bottom:5%;left:50%;transform:translateX(-50%);width:min(88vw,610px);background:#09091e;border:1px solid #39ecd4;border-radius:18px;padding:12px 18px}
+#entry label{display:block;font-size:12px;color:#7ce9d6}
+#question{display:block;width:100%;padding:8px 0 2px;font:18px system-ui;color:white;outline:none;background:transparent;border:0;user-select:text;-webkit-user-select:text}
+#caption{max-height:42%;overflow:auto;font-size:clamp(15px,1.8vw,19px);max-width:min(92%,660px);overflow-wrap:anywhere}
+#caption.long{pointer-events:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+</style>
+</head>
+<body>
+<div id="world">
+<div id="sky" aria-hidden="true"></div>
+<section id="lab" aria-hidden="true">
+<main>
+<header><div>Sagi / M8_4G</div><time id="clock"></time></header>
+<h1>Homelab<b>↗</b></h1>
+<p>Prévia local · Android 13 · 2 GB de RAM · 32 GB de armazenamento total</p>
+<dl>
+<div><dt>Sessão aberta</dt><dd id="uptime">00:00:00</dd></div>
+<div><dt>Animação</dt><dd id="rate">—</dd></div>
+<div><dt>Tela da página</dt><dd id="resolution">—</dd></div>
+</dl>
+<h2>Serviços</h2>
+<div class="stat">Avatar da Sagi<span class="tag active">Em execução</span></div>
+<div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
+<div class="stat">Servidor da Sagi<span class="tag" id="server">Não conectado</span></div>
+<div class="stat">Provedor escolhido<span class="tag" id="provider">Demonstração offline</span></div>
+<div class="stat">Notebook<span class="tag">Não pareado</span></div>
+<p>Os indicadores medem apenas esta página. Deslize para a esquerda na tela principal para digitar. Os dados do tablet foram informados manualmente.</p>
+</main>
+</section>
+<div id="sprite" tabindex="0" role="button" aria-label="Sagi. Toque para interagir. Deslize para cima ou pressione H para abrir o homelab. Segure para ativar os comandos de voz.">
+<svg id="sagi" viewBox="-72 -70 1400 1400" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">
+<defs>
+ <path id="nova" d="M0 -68L18 -19L69 0L18 17L0 67L-18 18L-68 0L-19 -18Z"/>
+ <g id="iris"><circle r="106" fill="#047bff"/><circle r="70" fill="#030310"/><path fill="#fff8e9" d="M30 -89L55 -54L30 -19L6 -54Z"/></g>
+ <clipPath id="leftDisc"><circle cx="416" cy="737" r="108"/></clipPath>
+ <clipPath id="rightDisc"><circle cx="852" cy="627" r="162"/></clipPath>
+</defs>
+<g id="orbit" fill="#00f6da">
+ <path d="M161 135h45v45h-45zM120 190h28v28h-28zM971 934h41v41h-41zM937 980h23v23h-23z"/>
+ <path fill="#bd20ff" d="M1091 402h41v41h-41zM1144 446h23v23h-23zM298 962h38v38h-38zM265 1004h22v22h-22z"/>
+</g>
+<g id="torso" fill="#ff4a00">
+ <path d="M386 1023L553 1073L530 1158Z M697 1074L865 1022L722 1158Z"/>
+ <g id="star" fill="#fff7ed"><use xlink:href="#nova" x="627" y="1155"/></g>
+</g>
+<g id="head" fill="#030310">
+ <g id="wingL"><path fill="#211557" d="M123 940L203 714L352 636Z"/><path fill="#bd20ff" d="M123 940L163 831L297 696Z"/></g>
+ <g id="wingR"><path fill="#211557" d="M960 476L1181 610L995 730Z"/><path fill="#bd20ff" d="M960 476L1181 610L1009 552Z"/></g>
+ <path fill="#04f2dc" d="M385 594L561 505L501 671Z M584 688L740 418L743 505Z M746 501L817 387L946 465Z"/>
+ <path fill="#04f2dc" d="M256 795L420 826L541 766L496 704L606 580L560 709L669 676L578 868L659 997L627 1074Z"/>
+ <path fill="#79fac0" d="M627 1074L596 962L577 868L698 686L821 791L1034 749Z"/>
+ <path d="M248 782L372 580L503 666L559 777L487 826L401 846Z M683 662L774 493L948 455L1050 602L964 760L845 795L726 750Z"/>
+ <g id="openL"><circle cx="416" cy="737" r="117"/><circle cx="416" cy="737" r="108" fill="#fff7ed"/>
+ <g clip-path="url(#leftDisc)"><g id="gazeL"><use xlink:href="#iris" transform="translate(436 728) scale(.69)"/></g></g></g>
+ <g id="openR"><circle cx="852" cy="627" r="175"/><circle cx="852" cy="627" r="162" fill="#fff7ed"/>
+ <g clip-path="url(#rightDisc)"><g id="gazeR"><use xlink:href="#iris" transform="translate(848 627)"/></g></g></g>
+ <path id="shutL" fill="#fff7ed" opacity="0" d="M306 760L405 681L519 747L408 730Z"/>
+ <path id="shutR" fill="#fff7ed" opacity="0" d="M692 671L824 530L1001 616L837 593Z"/>
+ <path d="M383 863H412L442 904H414Z M423 863H451L481 904H453Z M802 861L834 813L865 810L833 859Z M845 859L877 811L909 808L876 857Z"/>
+ <g id="mouth"><path d="M509 886L785 811L644 1030Z"/>
+ <path id="tongue" fill="#b921ff" d="M580 943L696 911L642 1015Z"/>
+ <path id="fang" fill="#fff7ed" d="M683 849L740 834L706 894Z"/></g>
+ <path id="rest" opacity="0" d="M519 883L643 871L771 816L646 905Z"/>
+ <g id="fringe">
+ <path fill="#211557" d="M39 440L258 200L824 22L563 363L898 171L757 466L763 359L497 675L599 426L45 755L138 530L460 301Z"/>
+ <path fill="#be20ff" d="M39 440L258 200L824 22L257 270Z M46 755L138 526L460 301L222 557L566 443Z M563 363L626 280L898 171Z"/>
+ </g>
+ <path id="brow" fill="#02f5dd" d="M985 365L1019 317L1044 319L1009 366Z" opacity="0"/>
+ <path id="pin" fill="#ff4a00" d="M854 339L1043 159L948 114L1198 60L1162 289L1108 208L930 407Z"/>
+</g>
+<g id="spark" opacity="0" fill="#fff7ed"><use xlink:href="#nova" transform="translate(1132 798) scale(.82)"/><use xlink:href="#nova" transform="translate(1213 750) scale(.33)"/><use xlink:href="#nova" transform="translate(106 544) scale(.4)"/></g>
+</svg>
+
+</div>
+<form id="entry" hidden><label id="route" for="question">Pedido local</label><input autocomplete="off" placeholder="Pergunte à Sagi e pressione Enter" maxlength="700" id="question" enterkeyhint="send"></form>
+<div id="caption" role="status" aria-live="polite"></div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const sprite=$('sprite'), world=$('world'), caption=$('caption');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const Voice=window.SpeechRecognition || window.webkitSpeechRecognition;
+const now=()=>performance.now(), boot=now();
+let lab=false, listener=null, voiceOK=false, pending=0, noteTimeout, stopTimeout, holdTimer;
+let frameTime=0,frames=0, sample=now(),fps=0, wink=0, joy=0, curious=0, talking=0, sleeping=false;
+let tx=0,ty=0,x=0,y=0, gazeExpiry=0, drift=0, blink=0,nextBlink=now()+2200;
+let press=null,lastTap=-1000, count=0;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const attr=(id,key,v)=>$(id).setAttribute(key,v);
+const move=(id,v)=>attr(id,'transform',v);
+const sine=Math.sin;
+for(let i=1;i<=38;i++){
+ const star=document.createElement('i');
+ star.style.left=((i*61.37)%100)+'%';
+ star.style.top=((i*i*13.96)%100)+'%';
+ $('sky').appendChild(star);
+}
+function notice(text,ms=2300,live=false){
+ clearTimeout(noteTimeout);caption.textContent=text;
+ caption.className='on'+(live?' live':'');
+ if(ms)noteTimeout=setTimeout(()=>{caption.className='';caption.textContent=''},ms);
+}
+function reply(text,ms=2300){
+ talking=now()+Math.min(1750,text.length*55);joy=now()+1000;notice(text,ms);
+}
+const pad=n=>('0'+n).slice(-2);
+function report(){
+ if(!lab)return;
+ const date=new Date(),seconds=Math.floor((now()-boot)/1000);
+ $('clock').textContent=pad(date.getHours())+':'+pad(date.getMinutes());
+ $('uptime').textContent=[Math.floor(seconds/3600),pad(Math.floor(seconds/60)%60),pad(seconds%60)].map((v,i)=>!i&&v<10?'0'+v:v).join(':');
+ $('rate').textContent=fps?fps+' fps':'—';
+ $('resolution').textContent=innerWidth+' × '+innerHeight;
+ $('voiceStatus').textContent=!Voice?'Sem suporte':listener?'Ouvindo':voiceOK?'Sob demanda':'Inativa';
+ $('voiceStatus').className='tag'+(listener?' active':'');
+}
+function scene(open){
+ lab=open; sleeping=false;
+ document.body.classList.toggle('lab',open);
+ attr('lab','aria-hidden',!open);
+ attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
+ if(open){$('lab').scrollTop=0;report()}
+ gazeExpiry=0;tx=0;ty=0;
+ reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100);
+}
+function aim(a,b){
+ const box=sprite.getBoundingClientRect();
+ tx=clamp((a-box.left-box.width*.5)/(box.width*.42),-1,1);
+ ty=clamp((b-box.top-box.height*.52)/(box.height*.42),-1,1);
+ gazeExpiry=now()+1650;
+}
+function eye(which,closed,level){
+ attr('shut'+which,'opacity',closed?1:0);
+ attr('open'+which,'opacity',closed?0:1);
+ const h=which==='L'?737:627;
+ move('open'+which,'translate(0 '+(h*(1-level))+') scale(1 '+level+')');
+ move('gaze'+which,'translate('+(x*34)+' '+(y*22)+')');
+}
+function animate(t){
+ requestAnimationFrame(animate);
+ if(document.hidden||t-frameTime<(reduce?98:lab?78:39))return;
+ frameTime=t;frames++;
+ if(t-sample>=1000){fps=Math.round(1000*frames/(t-sample));frames=0;sample=t}
+ if(t>gazeExpiry&&t>drift){
+  tx=lab?-.72:reduce?0:(Math.random()-.5)*1.1;
+  ty=lab?-.34:reduce?0:(Math.random()-.5)*.65;
+  drift=t+1250+Math.random()*2380;
+  if(!reduce&&Math.random()<.45)curious=t+1050;
+ }
+ x+=(tx-x)*.26;y+=(ty-y)*.24;
+ if(t>nextBlink){blink=t;nextBlink=t+2350+Math.random()*3900}
+ const phase=reduce?0:t/1000, breath=sine(phase*2), funny=t<joy, focus=!!listener||busy;
+ const close=blink&&t-blink<138, winking=t<wink, pose=focus?1:t<curious?.7:0;
+ const lift=sleeping?13:focus?-9:funny?-7:0;
+ const lean=reduce?0:1.8*sine(.86*phase)+2.4*x+pose*5-(winking?3:0);
+ move('head','translate('+(x*12)+' '+(lift+breath*7+y*7)+') rotate('+lean+' 631 815)');
+ move('fringe','rotate('+(reduce?0:1.35*sine(phase*2-.62)+.8*x)+' 645 284)');
+ move('torso','translate(0 '+(breath*4)+')');
+ move('star','rotate('+(sine(phase*2.1)*3)+' 627 1155)');
+ move('orbit','rotate('+(sine(phase*.48)*5)+' 645 630)');
+ move('pin','rotate('+(sine(phase*3)*1.7+pose*7)+' 919 321)');
+ const spread=reduce?0:(focus?36:funny?22:0)+12*sine(phase*2.1);
+ move('wingL','translate('+(-spread)+' '+(spread*.52)+')');
+ move('wingR','translate('+spread+' '+(-spread*.35)+')');
+ attr('brow','opacity',focus?1:0);
+ move('brow','translate(0 '+(-pose*23-(funny?16:0))+')');
+ attr('spark','opacity',funny||focus?1:0);
+ eye('L',sleeping||close||winking,focus?1.065:1);
+ eye('R',sleeping||close,focus?1.065:1);
+ const mouth=sleeping?.03:t<talking?.5+.42*sine(phase*22):focus?.16:funny?1:.84+.07*sine(phase*1.66);
+ move('mouth','rotate(-15 647 850) translate(0 '+(850*(1-mouth))+') scale(1 '+mouth+') rotate(15 647 850)');
+ attr("rest","opacity",sleeping||focus?1:0);attr("mouth","opacity",sleeping||focus?0:1);
+ attr('fang','opacity',mouth>.35?1:0);
+ attr('tongue','opacity',mouth>.39?1:0);
+}
+const backend=''; // SAGI_PROVIDER
+let busy=false;
+function hideEntry(){
+ $('entry').hidden=true;$('question').blur();
+}
+function typeHere(){
+ if(busy)return;
+ cancelVoice();notice('',1);
+ $('entry').hidden=false;
+ $('route').textContent=backend?'Texto para '+backend:'Modo offline · comandos como “abrir painel”';
+ $('question').focus();
+}
+$('entry').addEventListener('submit',e=>{
+ e.preventDefault();
+ const text=$('question').value.trim();
+ hideEntry();$('question').value='';
+ if(text)command(text);
+});
+if(backend){
+ $('provider').textContent=backend;$('server').textContent='Página servida localmente';
+}
+async function ask(text){
+ if(busy)return;
+ busy=true;
+ notice(backend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+backend,0,true);
+ try{
+  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1'},body:JSON.stringify({text})});
+  const a=await r.json();
+  if(!r.ok){notice(a.error||'Não consegui responder.',8000);return}
+  reply(a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
+  caption.className='on long';caption.scrollTop=0;
+ }catch(e){notice('Sem conexão com o servidor da Sagi.',4500)}
+ finally{busy=false}
+}
+
+function command(phrase){
+ let s=phrase.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').trim();
+ s=s.replace(/^sagi[ ,]+/,'').trim();
+ if(/^(fecha|fechar|sair|sai|volta|voltar|volte|retorna|retornar)( (do |o )?(home ?lab|painel|servidor))?$/.test(s))scene(false);
+ else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
+ else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;notice('Zzz…',1300)}
+ else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;reply('Oi! Tô aqui.')}
+ else if(backend)ask(phrase);
+ else notice('Ouvi “'+phrase.slice(0,65)+'”. Tente “abrir painel” ou “voltar”.',4000);
+}
+function cancelVoice(){
+ const old=listener;listener=null;clearTimeout(stopTimeout);
+ if(old){try{old.abort()}catch(e){}}
+ report();
+}
+function listen(){
+ sleeping=false;
+ if(busy){notice('Ainda estou pensando…');return}
+ if(listener){cancelVoice();notice('Parei de ouvir.');return}
+ if(!Voice){notice('Voz indisponível neste navegador.\nDeslize para cima para abrir o painel.',4000);return}
+ if(!voiceOK&&now()>=pending){
+  pending=now()+12000;
+  notice((backend?'Texto para '+backend+'. ':'')+'O navegador pode enviar áudio a um servidor para reconhecer sua voz.\nSe concordar, segure de novo em até 12 segundos.',12000);return;
+ }
+ voiceOK=true;
+ let r;
+ const fail=()=>{
+  cancelVoice();
+  notice('Não consegui ouvir. Confira o microfone e a conexão ou deslize para cima.',4200);
+ };
+ try{
+  r=new Voice();listener=r;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
+  r.onstart=()=>{if(listener===r){notice('Ouvindo… '+(backend?' · '+backend:''),0,true);report()}};
+  r.onresult=e=>{
+   if(listener!==r)return;
+   const text=e.results[0][0].transcript;
+   cancelVoice();command(text);
+  };
+  r.onerror=()=>{if(listener===r)fail()};
+  r.onend=()=>{if(listener===r){cancelVoice();notice('Não ouvi o pedido. Segure para tentar de novo.')}};
+  notice('Ativando o microfone…',0,true);r.start();
+  stopTimeout=setTimeout(()=>{if(listener===r)fail()},12000);
+ }catch(e){fail()}
+}
+function tap(){
+ if(listener){cancelVoice();notice('Microfone desligado.');return}
+ if(lab){scene(false);return}
+ if(sleeping){sleeping=false;reply('Tô aqui!');return}
+ if(now()-lastTap<350){
+  lastTap=-1000;
+  try{
+   const action=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+   if(action&&action.catch)action.catch(()=>notice('Tela cheia indisponível aqui.'));
+  }catch(e){notice('Tela cheia indisponível aqui.')}
+  return;
+ }
+ lastTap=now();wink=now()+460;joy=now()+1000;count++;
+ if(count===1)notice('Segure para falar · Deslize para cima para abrir o painel · Para a esquerda para digitar',3600);
+ else if(count%3===0)reply('Ei, eu vi isso!');
+}
+world.addEventListener('contextmenu',e=>e.preventDefault());
+world.addEventListener('pointerdown',e=>{
+ if(e.target===caption||e.target===$('question')||e.target===$('entry'))return;
+ if(!$('entry').hidden){hideEntry();return}
+ if(!e.isPrimary||e.button!==0||(lab&&!sprite.contains(e.target)))return;
+ press={id:e.pointerId,x:e.clientX,y:e.clientY,held:false};
+ aim(press.x,press.y);world.setPointerCapture(e.pointerId);
+ holdTimer=setTimeout(()=>{if(press){press.held=true;listen()}},600);
+});
+world.addEventListener('pointermove',e=>{
+ if(!e.isPrimary)return;
+ if(!lab||press)aim(e.clientX,e.clientY);
+ if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>13)clearTimeout(holdTimer);
+});
+world.addEventListener('pointerup',e=>{
+ if(!press||e.pointerId!==press.id)return;
+ clearTimeout(holdTimer);
+ const p=press;press=null;
+ if(p.held)return;
+ const dy=e.clientY-p.y,dx=e.clientX-p.x;
+ if(dx< -52&&Math.abs(dx)>Math.abs(dy)&&!lab){typeHere();return}
+ if(dy< -46&&Math.abs(dy)>Math.abs(dx)){cancelVoice();scene(true)}
+ else if(Math.hypot(dx,dy)<18)tap();
+});
+world.addEventListener('pointercancel',()=>{clearTimeout(holdTimer);press=null});
+sprite.addEventListener('click',e=>{if(e.detail===0)tap()});
+document.addEventListener('keydown',e=>{
+ if(!$('entry').hidden){if(e.key==='Escape')hideEntry();return}
+ if(e.key==='/'){e.preventDefault();typeHere();return}
+ if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='Escape'){if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
+ if(e.key.toLowerCase()==='h'){cancelVoice();scene(!lab)}
+ if(e.key.toLowerCase()==='v')listen();
+ if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}
+});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){clearTimeout(holdTimer);press=null;cancelVoice();notice('',1)}
+ else{frames=0;sample=now()}
+});
+setInterval(report,1000);
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

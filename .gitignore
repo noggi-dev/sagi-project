@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.sqlite*
+dados/
+gravacoes/
+capturas/
+modelos/
+node_modules/
+.DS_Store
+
+__pycache__/
+*.pyc
