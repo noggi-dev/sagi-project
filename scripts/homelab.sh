@@ -10,7 +10,7 @@ case "$command_name" in instalar|verificar|iniciar|atualizar|recuperar) ;; *) us
 choose_python() {
     local candidate
     for candidate in python3 python; do
-        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -I -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
             printf '%s\n' "$candidate"
             return 0
         fi
@@ -20,7 +20,7 @@ choose_python() {
 
 verify_python() {
     local py=$1
-    "$py" - <<'PY'
+    "$py" -I - <<'PY'
 import sqlite3
 import sys
 if sys.version_info < (3, 10):
@@ -41,26 +41,23 @@ check_termux() {
     command -v pkg >/dev/null 2>&1 || { printf 'Erro: pkg não encontrado.\n' >&2; return 1; }
 }
 
-reject_symlink_components() {
-    local path=$1 part current=
-    IFS=/ read -r -a components <<< "$path"
+validate_home_path() {
+    local path=$1 relative part current=$home
+    [[ $home == /* && -d $home && ! -L $home ]] || { printf 'Erro: HOME deve ser diretório absoluto regular.\n' >&2; return 1; }
+    [[ $path == "$home"/* ]] || { printf 'Erro: caminho fora do HOME.\n' >&2; return 1; }
+    relative=${path#"$home"/}
+    IFS=/ read -r -a components <<< "$relative"
     for part in "${components[@]}"; do
         [[ -n $part ]] || continue
-        current="${current}/${part}"
+        current="$current/$part"
         [[ ! -L $current ]] || { printf 'Erro: componente é link simbólico: %s\n' "$current" >&2; return 1; }
     done
 }
 
 make_private_dirs() {
-    local path=$1 current= part
-    IFS=/ read -r -a components <<< "$path"
-    for part in "${components[@]}"; do
-        [[ -n $part ]] || continue
-        current="${current}/${part}"
-        [[ ! -L $current ]] || { printf 'Erro: componente é link simbólico: %s\n' "$current" >&2; return 1; }
-        if [[ ! -e $current ]]; then mkdir -m 700 -- "$current"; fi
-        [[ -d $current ]] || { printf 'Erro: componente não é diretório: %s\n' "$current" >&2; return 1; }
-    done
+    local path=$1
+    validate_home_path "$path"
+    mkdir -p -m 700 -- "$path"
 }
 
 home=${HOME:?HOME não definido}
@@ -78,7 +75,7 @@ case "$command_name" in
     iniciar)
         py=$(choose_python) || { printf 'Erro: Python 3.10 ou superior não encontrado.\n' >&2; exit 1; }
         verify_python "$py" >/dev/null
-        exec "$py" - "$home" <<'PY'
+        exec "$py" -I - "$home" <<'PY'
 import json
 import resource
 import shutil
@@ -123,16 +120,20 @@ class Handler(BaseHTTPRequestHandler):
     def version_string(self):
         return ""
 
+Handler.timeout = 2
 server = HTTPServer(("127.0.0.1", 8766), Handler)
-server.timeout = 0.25
 print("homelab listening on 127.0.0.1:8766", flush=True)
-while True:
-    server.handle_request()
+try:
+    server.serve_forever(poll_interval=5)
+except KeyboardInterrupt:
+    pass
+finally:
+    server.server_close()
 PY
         ;;
     instalar)
         check_termux
-        reject_symlink_components "$target"
+        validate_home_path "$target"
         if [[ -e $target || -L $target ]]; then
             printf 'Erro: destino já existe; nada foi sobrescrito: %s\n' "$target" >&2
             exit 1
@@ -149,8 +150,8 @@ PY
         ;;
     atualizar)
         check_termux
-        reject_symlink_components "$target"
-        reject_symlink_components "$backup"
+        validate_home_path "$target"
+        validate_home_path "$backup"
         [[ -f $target && ! -L $target ]] || { printf 'Erro: instalação regular não encontrada.\n' >&2; exit 1; }
         bash -n "$0"
         if cmp -s -- "$0" "$target"; then
@@ -161,7 +162,15 @@ PY
         verify_python "$py"
         [[ ! -e $backup && ! -L $backup ]] || { printf 'Erro: backup já existe; atualização recusada: %s\n' "$backup" >&2; exit 1; }
         make_private_dirs "${backup%/*}"
-        cp -p -- "$target" "$backup"
+        backup_tmp=$(mktemp "${backup}.tmp.XXXXXX")
+        trap 'rm -f -- "$backup_tmp"' EXIT
+        cp -p -- "$target" "$backup_tmp"
+        if ! ln -- "$backup_tmp" "$backup"; then
+            printf 'Erro: não foi possível publicar backup sem sobrescrever.\n' >&2
+            exit 1
+        fi
+        rm -- "$backup_tmp"
+        trap - EXIT
         tmp=$(mktemp "${target}.tmp.XXXXXX")
         trap 'rm -f -- "$tmp"' EXIT
         install -m 700 -- "$0" "$tmp"
@@ -171,13 +180,14 @@ PY
         ;;
     recuperar)
         check_termux
-        reject_symlink_components "$target"
-        reject_symlink_components "$backup"
+        validate_home_path "$target"
+        validate_home_path "$backup"
         [[ -f $backup && ! -L $backup ]] || { printf 'Erro: backup regular não encontrado: %s\n' "$backup" >&2; exit 1; }
         if [[ -e $target && ! -f $target ]]; then
             printf 'Erro: destino não é arquivo regular; recuperação recusada.\n' >&2
             exit 1
         fi
+        [[ -s $backup ]] || { printf 'Erro: backup vazio; recuperação recusada.\n' >&2; exit 1; }
         bash -n "$backup"
         make_private_dirs "${target%/*}"
         tmp=$(mktemp "${target}.tmp.XXXXXX")

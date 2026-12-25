@@ -11,12 +11,22 @@ SCRIPT = ROOT / "scripts" / "homelab.sh"
 
 
 class HomelabTests(unittest.TestCase):
-    def run_script(self, command, home, extra_env=None, source=SCRIPT):
+    def run_script(self, command, home, extra_env=None, source=SCRIPT, cwd=None):
         env = os.environ.copy()
         env.update({"HOME": str(home), "PATH": "/usr/bin:/bin", "PREFIX": "/data/data/com.termux/files/usr", "TERMUX_VERSION": "0.118.3"})
         if extra_env:
             env.update(extra_env)
-        return subprocess.run(["bash", str(source), command], env=env, text=True, capture_output=True, timeout=10)
+        return subprocess.run(["bash", str(source), command], env=env, cwd=cwd, text=True, capture_output=True, timeout=10)
+
+    def test_verify_ignores_malicious_sqlite_module_in_working_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp) / "home"
+            home.mkdir()
+            marker = pathlib.Path(tmp) / "sqlite-imported"
+            (pathlib.Path(tmp) / "sqlite3.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).write_text('bad')\nraise RuntimeError('malicious sqlite3')\n")
+            result = self.run_script("verificar", home, cwd=tmp)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(marker.exists())
 
     def test_verify_checks_python_sqlite_and_space(self):
         with tempfile.TemporaryDirectory() as tmp:
