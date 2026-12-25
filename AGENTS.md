@@ -21,7 +21,7 @@
 - O tablet M8_4G tem Android 13, 2 GB de RAM e 32 GB de armazenamento. Priorize baixo consumo. A tela inicial mostra Sagi geométrica em movimento, sem controles permanentes; no painel, fica no canto.
 - O Acer Aspire 5, com 12 GB de RAM e SSD de 512 GB, é temporário. O funcionamento diário não deve exigir que ele fique ligado.
 - Prefira soluções gratuitas e de código aberto. Não habilite cobranças nem migração automática para modelos pagos. Preserve escolha de provedor; não troque provedor automaticamente. Não adicione dependência paga sem autorização.
-- Preserve Android original. Não use root, não desbloqueie bootloader, não remova aplicativos do sistema, não formate nem substitua Android. Não abra serviços à rede sem autorização e necessidade documentada. Não exponha ADB ou serviços administrativos à internet. Explique como reverter alterações.
+- Preserve Android original. Não use root, não desbloqueie bootloader, não remova aplicativos do sistema, não formate nem substitua o Android. Não desative mecanismos de segurança. Não abra serviços à rede sem autorização e necessidade documentada. Não exponha ADB ou serviços administrativos à internet. Explique como reverter alterações.
 - Credenciais, identificadores, dados do usuário, gravações e bancos pessoais ficam fora do Git. Não inclua segredos, registros sensíveis ou artefatos pessoais em commits.
 - Exija autorização para controlar outros aparelhos. Peça intervenção humana para ações que não possam ser feitas com segurança local.
 - Não introduza recurso incompatível com hardware ou plataforma sem alternativa documentada. Diferencie simulações de medições reais.

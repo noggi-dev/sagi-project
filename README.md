@@ -6,7 +6,7 @@ Sagi é uma companhia pessoal de IA com avatar digital expressivo e infraestrutu
 
 ## Começar
 
-Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra o arquivo `index.html` diretamente no navegador. Alternativamente, sirva os arquivos estáticos localmente com `python3 -m http.server 8765 --bind 127.0.0.1` e acesse `http://127.0.0.1:8765/`; pare com Ctrl+C. Para conversar com um modelo, execute a ponte no aparelho escolhido e abra `http://127.0.0.1:8765` no mesmo aparelho:
+Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra o arquivo `index.html` diretamente no navegador. Os comandos “abrir painel”, “volta”, “dorme” e “acorda” funcionam sem modelo. Para conversar com um modelo, execute a ponte no aparelho escolhido e abra `http://127.0.0.1:8765` no mesmo aparelho:
 
 | Modo | Comando | Requisitos |
 | --- | --- | --- |
