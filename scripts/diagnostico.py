@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Relatório local e somente leitura do tablet M8_4G autorizado."""
 
+import re
 import subprocess
 import sys
-
 
 MODEL = "M8_4G"
 
@@ -26,13 +26,12 @@ def select_target(listing, transport_id=None):
         devices.append((details.get("transport_id"), "usb" in details, details.get("model") == MODEL))
     if transport_id is None and listed_devices > 1:
         raise DiagnosticError("Vários dispositivos; informe --transport-id.")
-    candidates = [candidate_id for candidate_id, is_usb, is_authorized_model in devices
-                  if is_usb and is_authorized_model and candidate_id and candidate_id.isdigit()]
+    candidates = [item for item in devices if item[1] and item[2] and item[0] and item[0].isdigit()]
     if not candidates:
         raise DiagnosticError("Nenhum tablet USB autorizado encontrado.")
     if transport_id is None:
-        return candidates[0]
-    if not transport_id.isdigit() or transport_id not in candidates:
+        return candidates[0][0]
+    if not transport_id.isdigit() or all(item[0] != transport_id for item in candidates):
         raise DiagnosticError("Transport ID não corresponde a tablet USB autorizado.")
     return transport_id
 
@@ -47,6 +46,94 @@ def selected_shell(transport_id, *command):
     return adb("-t", transport_id, "shell", *command)
 
 
+def number_fields(output):
+    return [int(value) for value in re.findall(r"(?<!\d)\d+(?!\d)", output)]
+
+
+def parse_key_values(output, allowed):
+    result = {}
+    for line in output.splitlines():
+        match = re.match(r"^\s*(MemTotal|MemAvailable|level|temperature|status|USB powered)\s*:\s*(\S+)", line, re.I)
+        if match:
+            normalized = match.group(1).lower().replace(" ", "_")
+            if normalized in allowed:
+                result[normalized] = match.group(2)
+        for key in ("mLightEnabled", "mDeepEnabled", "mState"):
+            match = re.search(r"(?<![A-Za-z])" + key + r"\s*=\s*(true|false|ACTIVE|INACTIVE)", line, re.I)
+            if match and key.lower() in allowed:
+                result[key.lower()] = match.group(1)
+    return result
+
+
+def collect_report(target, devices_listing=None):
+    report = {}
+    def query(name, *command):
+        try:
+            report[name] = selected_shell(target, *command)
+        except (OSError, subprocess.SubprocessError):
+            report[name] = ""
+    query("manufacturer", "getprop", "ro.product.manufacturer")
+    query("model", "getprop", "ro.product.model")
+    if report["model"] != MODEL:
+        raise DiagnosticError("Modelo confirmado pelo Android não autorizado.")
+    query("soc", "getprop", "ro.soc.model")
+    query("abi", "getprop", "ro.product.cpu.abilist")
+    query("android", "getprop", "ro.build.version.release")
+    query("patch", "getprop", "ro.build.version.security_patch")
+    query("low_ram", "getprop", "ro.config.low_ram")
+    query("kernel", "uname", "-rm")
+    query("memory", "grep", "-E", "'MemTotal|MemAvailable'", "/proc/meminfo")
+    query("storage", "df", "-k", "/data")
+    query("battery", "dumpsys", "battery")
+    query("idle", "dumpsys", "deviceidle")
+    query("low_power", "settings", "get", "global", "low_power")
+    query("packages", "pm", "list", "packages", "com.termux")
+    packages = set(re.findall(r"(?m)^package:(com\.termux(?:\.boot)?)\s*$", report["packages"]))
+    report["termux"] = "installed" if "com.termux" in packages else "absent"
+    report["termux_boot"] = "installed" if "com.termux.boot" in packages else "absent"
+    return report
+
+
+def available(value):
+    return value if value and value.lower() != "null" else "indisponível"
+
+
+def render_report(report):
+    memory = parse_key_values(report.get("memory", ""), {"memtotal", "memavailable"})
+    storage_lines = report.get("storage", "").splitlines()
+    storage_columns = storage_lines[-1].split() if len(storage_lines) > 1 else []
+    storage = number_fields(" ".join(storage_columns[1:4])) if len(storage_columns) >= 4 else []
+    battery = parse_key_values(report.get("battery", ""), {"level", "temperature", "status", "usb_powered"})
+    idle = parse_key_values(report.get("idle", ""), {"mlightenabled", "mdeepenabled", "mstate"})
+    temperature = battery.get("temperature", "")
+    if temperature.isdigit():
+        temperature = f"{int(temperature) / 10:.1f} °C".replace(".", ",")
+    elif temperature:
+        temperature = "indisponível"
+    lines = [
+        "Diagnóstico ao vivo — tablet M8_4G autorizado",
+        "Fabricante: " + available(report.get("manufacturer", "")),
+        "Modelo: " + available(report.get("model", "")),
+        "SoC: " + available(report.get("soc", "")),
+        "ABI: " + available(report.get("abi", "")),
+        "Android: " + available(report.get("android", "")),
+        "Patch de segurança: " + available(report.get("patch", "")),
+        "low_ram: " + available(report.get("low_ram", "")),
+        "Kernel: " + available(report.get("kernel", "")),
+        "Memória: total " + available(memory.get("memtotal")) + "; disponível " + available(memory.get("memavailable")),
+        "Armazenamento /data (KiB): total " + (str(storage[0]) if len(storage) > 0 else "indisponível") +
+        "; usado " + (str(storage[1]) if len(storage) > 1 else "indisponível") +
+        "; disponível " + (str(storage[2]) if len(storage) > 2 else "indisponível"),
+        "Bateria: nível " + available(battery.get("level")) + "%; temperatura " + available(temperature) +
+        "; status " + available(battery.get("status")) + "; USB powered " + available(battery.get("usb_powered")),
+        "Doze: mLightEnabled " + available(idle.get("mlightenabled")) +
+        "; mDeepEnabled " + available(idle.get("mdeepenabled")) + "; mState " + available(idle.get("mstate")),
+        "Economia de energia: " + available(report.get("low_power", "")),
+        "Programas: Termux " + report["termux"] + "; Termux:Boot " + report["termux_boot"],
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) not in (0, 2) or (argv and argv[0] != "--transport-id"):
@@ -54,33 +141,12 @@ def main(argv=None):
         return 2
     try:
         listing = adb("devices", "-l")
-        transport_id = select_target(listing, argv[1] if argv else None)
-        model = selected_shell(transport_id, "getprop", "ro.product.model")
-        if model != MODEL:
-            raise DiagnosticError("Modelo confirmado pelo Android não autorizado.")
-        termux_packages = selected_shell(transport_id, "pm", "list", "packages", "-u", "com.termux")
-        if termux_packages not in ("", "package:com.termux"):
-            raise DiagnosticError("Não foi possível verificar programa instalado.")
-        termux = "installed" if termux_packages else "absent"
+        target = select_target(listing, argv[1] if argv else None)
+        report = collect_report(target, listing)
     except (DiagnosticError, OSError, subprocess.SubprocessError):
         print("Diagnóstico bloqueado; nenhum detalhe do dispositivo foi exibido.", file=sys.stderr)
         return 1
-
-    print("Diagnóstico M8_4G — medições informadas, 25/12/2026 (antes da instalação)")
-    print("Host: Acer Aspire A515-45; Debian GNU/Linux 13 trixie; x86_64; kernel 6.12.115+deb13.1-amd64")
-    print("Host: RAM 11581356 KiB; SSD 476,9 GiB; adb 1.0.41, 34.0.5-debian")
-    print("Tablet: Android 13 / SDK 33; patch 2025-08-05; kernel 4.19.191 aarch64")
-    print("SoC: MT6762 (Mediatek); hardware mt8768; plataforma mt6765; 8 CPUs 0xd03")
-    print("ABI: arm64-v8a, armeabi-v7a, armeabi; tela 800x1280")
-    print("Memória: total 1850784 KiB; disponível 794488 KiB; swap 1388084 KiB; livre 897260 KiB")
-    print("Armazenamento /data: total 24095712 KiB; disponível 17945248 KiB; capacidade nominal 32 GB")
-    print("Bateria: 14%; carregando por USB; health 2; 3838 mV; 38,1 °C")
-    print("Restrições: low_ram=true; Doze leve/profundo habilitado e ACTIVE ao carregar; economia 0")
-    print("Restrições: max_cached_processes=32; background_settle_time=60000")
-    print("Segurança: no_install_unknown_sources relatado pelo sistema; efetividade para shell não inferida")
-    print("Programas: Chrome 158.0.8127.107; WebView 159.0.8154.107; Termux/Boot ausentes antes da instalação")
-    print("Termux neste momento: " + ("instalado" if termux == "installed" else "ausente"))
-    print("Nenhuma configuração alterada.")
+    sys.stdout.write(render_report(report))
     return 0
 
 
