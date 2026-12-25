@@ -77,13 +77,15 @@ def codex(text):
 
 class Provider:
     def __init__(self, mode, model='qwen3:1.7b', key=None):
-        if mode not in ('ollama', 'openrouter', 'codex') or model not in MODELS:
+        if mode not in ('ollama', 'openrouter', 'codex', 'offline') or model not in MODELS:
             raise ValueError('Configuração não permitida.')
         self.mode, self.model, self.key = mode, model, key
         self.label = {'ollama': 'Ollama · '+model, 'openrouter': 'OpenRouter · gratuito',
-                      'codex': 'Codex · confirmar no notebook'}[mode]
+                      'codex': 'Codex · confirmar no notebook', 'offline': 'Local · sem modelo'}[mode]
 
     def reply(self, text):
+        if self.mode == 'offline':
+            raise Unavailable('Modo local sem modelo: perguntas livres não estão disponíveis sem um modelo configurado.')
         messages = [{'role': 'system', 'content': PERSONA}, {'role': 'user', 'content': text}]
         if self.mode == 'ollama':
             result = post(LOCAL, dict(model=self.model, messages=messages, stream=False,
@@ -178,7 +180,7 @@ def server(provider, port=8765):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('modo', choices=['ollama','openrouter','codex'])
+    parser.add_argument('modo', choices=['ollama','openrouter','codex','offline'])
     parser.add_argument('--modelo', choices=MODELS, default=MODELS[1])
     args = parser.parse_args()
     key = None

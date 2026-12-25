@@ -8,6 +8,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "homelab.sh"
+TABLET = ROOT / "scripts" / "tablet.sh"
 
 
 class HomelabTests(unittest.TestCase):
@@ -17,6 +18,44 @@ class HomelabTests(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         return subprocess.run(["bash", str(source), command], env=env, cwd=cwd, text=True, capture_output=True, timeout=10)
+
+    def test_tablet_boot_preserves_foreign_content_and_reversible_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp) / "data/data/com.termux/files"
+            home = base / "home"
+            private = home / "sagi"
+            private.mkdir(parents=True)
+            (private / "index.html").write_text("page")
+            (private / "sagi.py").write_text("# local")
+            script = private / "tablet.sh"
+            script.write_bytes(TABLET.read_bytes())
+            env = {"HOME": str(home), "PREFIX": str(base / "usr"), "PATH": "/usr/bin:/bin"}
+            boot = home / ".termux/boot"
+            boot.mkdir(parents=True)
+            foreign = boot / "10-other"
+            foreign.write_text("keep me\n")
+            result = subprocess.run(["bash", str(script), "ativar"], env={**os.environ, **env}, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            installed = boot / "90-sagi"
+            self.assertIn("#!/data/data/com.termux/files/usr/bin/sh\nexec python -I -B '" + str(private) + "/sagi.py' offline\n", installed.read_text())
+            duplicate = subprocess.run(["bash", str(script), "ativar"], env={**os.environ, **env}, text=True, capture_output=True)
+            self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
+            self.assertEqual(foreign.read_text(), "keep me\n")
+            disabled = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
+            self.assertEqual(disabled.returncode, 0, disabled.stderr)
+            self.assertFalse(installed.exists())
+            saved = pathlib.Path(disabled.stdout.split("guardado em ", 1)[1].split(";", 1)[0])
+            self.assertTrue(saved.is_file())
+            saved_content = saved.read_text()
+            repeated = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.assertIn("já desativado", repeated.stdout)
+            self.assertEqual(saved.read_text(), saved_content)
+            self.assertEqual(foreign.read_text(), "keep me\n")
+            installed.write_text("foreign boot data\n")
+            refused = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(installed.read_text(), "foreign boot data\n")
 
     def test_verify_ignores_malicious_sqlite_module_in_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp:

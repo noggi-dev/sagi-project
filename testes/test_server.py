@@ -36,6 +36,26 @@ class Bridge(unittest.TestCase):
             self.assertEqual(post({'text':'Oi'})[0],503)
             self.assertEqual(send.call_count,2)
 
+    def test_offline_loopback(self):
+        api = sagi.server(sagi.Provider('offline'), 0)
+        thread = threading.Thread(target=api.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(api.server_close)
+        self.addCleanup(api.shutdown)
+        c = http.client.HTTPConnection('127.0.0.1', api.server_port, timeout=5)
+        c.request('GET', '/')
+        page = c.getresponse().read().decode()
+        self.assertIn(json.dumps('Local · sem modelo'), page)
+        with patch.object(sagi, 'post') as send, patch.object(sagi.subprocess, 'run') as run:
+            c.request('POST', '/chat', json.dumps({'text': 'Oi'}), {
+                'Origin': f'http://127.0.0.1:{api.server_port}',
+                'Content-Type': 'application/json', 'X-Sagi': api.session})
+            response = c.getresponse()
+            self.assertEqual(response.status, 503)
+            self.assertIn('Modo local sem modelo', json.loads(response.read())['error'])
+            send.assert_not_called()
+            run.assert_not_called()
+
     def test_ollama(self):
         with patch.object(sagi, 'post',return_value={'message':{'content':'Sagi'}}) as send:
             self.assertEqual(sagi.Provider('ollama').reply('teste'),'Sagi')
