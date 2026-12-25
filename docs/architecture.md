@@ -5,7 +5,7 @@
 - `index.html` contém a experiência visual, animação, gestos, teclado, voz opcional e interface de conversa. Pode ser aberto offline; a interação com modelos requer servidor.
 - `sagi.py` é a ponte HTTP em Python. Recebe pergunta e encaminha apenas ao provedor selecionado ao iniciar o processo: OpenRouter, Ollama ou Codex CLI.
 - `testes/fluxo.cjs` verifica fluxos de interface simulados. `testes/test_server.py` exercita servidor e integrações simuladas. Testes não comprovam funcionamento em hardware ou contas reais.
-- `arte/` contém imagem usada pela interface. `docs/` registra projeto e planejamento.
+- O SVG do avatar está embutido em `index.html`; `arte/` guarda referências visuais, não é carregada como asset da interface. `docs/` registra projeto e planejamento.
 
 ## Fluxo e limites
 

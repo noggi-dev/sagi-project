@@ -4,6 +4,9 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- Corrigidos escopo de proteção dos bancos locais, regras operacionais e inventário comparativo; README esclarece limites atuais e acesso offline/local.
+
 ### Added
 - Documentação de arquitetura, contribuição e segurança.
 - Inventário da importação e materiais de arte sem duplicação.

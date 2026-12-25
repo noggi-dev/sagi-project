@@ -1,12 +1,12 @@
-# Sagi
+# Sagi · Projeto Sagitário
 
-Sagi é uma companhia pessoal de IA com avatar digital expressivo, infraestrutura auto-hospedada e integração entre dispositivos. A versão 0.3 oferece personagem geométrica animada, interação por gestos e texto e uma ponte Python para provedores de respostas. O modo offline permite explorar a interface sem instalar dependências.
+Sagi é uma companhia pessoal de IA com avatar digital expressivo e infraestrutura auto-hospedada planejada. Integração entre dispositivos também é plano futuro, não funcionalidade disponível nesta versão. A versão 0.3 oferece personagem geométrica animada, interação por gestos e texto e uma ponte Python para provedores de respostas. O modo offline permite explorar a interface sem instalar dependências.
 
 ![Sagi com olhos assimétricos, rosto de polígonos e flecha de Sagitário](arte/sagi.png)
 
 ## Começar
 
-Abra [index.html](index.html) em navegador moderno para experimentar a interface offline. Para conversar com um modelo, execute a ponte no aparelho escolhido:
+Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra o arquivo `index.html` diretamente no navegador. Alternativamente, sirva os arquivos estáticos localmente com `python3 -m http.server 8765 --bind 127.0.0.1` e acesse `http://127.0.0.1:8765/`; pare com Ctrl+C. Para conversar com um modelo, execute a ponte no aparelho escolhido e abra `http://127.0.0.1:8765` no mesmo aparelho:
 
 | Modo | Comando | Requisitos |
 | --- | --- | --- |
@@ -24,10 +24,10 @@ Cada processo usa um único provedor. A Sagi não troca de serviço ao falhar. C
 - Toque duas vezes para alternar tela cheia, se permitido.
 - Deslize para cima para abrir painel; toque na Sagi no canto para voltar.
 - Deslize à esquerda ou pressione `/` para abrir texto; Enter envia e Esc cancela.
-- Segure por 0,6 segundo para ativar voz. Leia o aviso na primeira vez.
+- Segure por 0,6 segundo para ativar voz. Na primeira vez, leia o aviso de consentimento; segure de novo somente se concordar.
 - `H` alterna painel, `V` ativa voz e Esc cancela escuta.
 
-O navegador pode processar áudio em servidores externos ao usar reconhecimento de voz, inclusive no modo Ollama. Prefira digitar para uma experiência local.
+O navegador pode processar áudio em servidores externos ao usar reconhecimento de voz, inclusive no modo Ollama. Voz é opcional; prefira digitar para uma experiência local.
 
 ## Testes
 
