@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -52,7 +53,7 @@ class LiveReportParsingTests(unittest.TestCase):
             return next(outputs)
 
         with patch("scripts.diagnostico.adb", side_effect=fake_adb):
-            report = collect_report(target="12", devices_listing="already listed")
+            report = collect_report(target="12")
         output = render_report(report)
         for expected in ("mt6762", "1234567", "8765432", "73%", "41,2 °c",
                          "termux installed", "termux:boot installed"):
@@ -76,8 +77,33 @@ class LiveReportParsingTests(unittest.TestCase):
     def test_missing_data_is_unavailable(self):
         outputs = iter(["", "M8_4G", "", "", "", "", "", "", "", "", "", "", "", ""])
         with patch("scripts.diagnostico.adb", side_effect=lambda *args: next(outputs)):
-            report = collect_report(target="9", devices_listing="provided")
+            report = collect_report(target="9")
         self.assertIn("indisponível", render_report(report))
+
+    def test_package_timeout_is_unavailable_for_both(self):
+        outputs = iter(["", "M8_4G", "", "", "", "", "", "", "", "", "", "", ""])
+        def fake_adb(*args):
+            if args[-3:] == ("list", "packages", "com.termux"):
+                raise subprocess.TimeoutExpired(args, 15)
+            return next(outputs)
+        with patch("scripts.diagnostico.adb", side_effect=fake_adb):
+            report = collect_report(target="9")
+        self.assertEqual((report["termux"], report["termux_boot"]), ("indisponível", "indisponível"))
+
+    def test_rejects_multiline_values_and_non_numeric_measurements(self):
+        report = {"manufacturer": "0\nPRIVATE_SENTINEL", "model": "M8_4G", "soc": "safe", "abi": "safe",
+            "android": "13", "patch": "safe", "low_ram": "true", "kernel": "safe",
+            "memory": "MemTotal: 123 kB\nMemAvailable: 45x kB\n", "storage": "",
+            "battery": "level: 7x\ntemperature: 0\nPRIVATE_SENTINEL\nstatus: 2\nUSB powered: true\n",
+            "idle": "mState=IDLE_MAINTENANCE\n", "low_power": "0\nPRIVATE_SENTINEL",
+            "termux": "absent", "termux_boot": "absent"}
+        output = render_report(report)
+        self.assertNotIn("PRIVATE_SENTINEL", output)
+        self.assertIn("Fabricante: indisponível", output)
+        self.assertIn("Economia de energia: indisponível", output)
+        self.assertIn("IDLE_MAINTENANCE", output)
+        self.assertIn("Memória (KiB): total 123; disponível indisponível", output)
+        self.assertIn("nível indisponível", output)
 
 
 if __name__ == "__main__":

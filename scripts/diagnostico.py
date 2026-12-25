@@ -53,25 +53,31 @@ def number_fields(output):
 def parse_key_values(output, allowed):
     result = {}
     for line in output.splitlines():
-        match = re.match(r"^\s*(MemTotal|MemAvailable|level|temperature|status|USB powered)\s*:\s*(\S+)", line, re.I)
+        match = re.fullmatch(r"\s*(MemTotal|MemAvailable|level|temperature|status|USB powered)\s*:\s*(\S+)\s*(?:kB)?\s*", line, re.I)
         if match:
             normalized = match.group(1).lower().replace(" ", "_")
-            if normalized in allowed:
-                result[normalized] = match.group(2)
-        for key in ("mLightEnabled", "mDeepEnabled", "mState"):
-            match = re.search(r"(?<![A-Za-z])" + key + r"\s*=\s*(true|false|ACTIVE|INACTIVE)", line, re.I)
+            value = match.group(2)
+            if normalized in allowed and (value.isdigit() if normalized in {"memtotal", "memavailable", "level", "temperature", "status"} else value.lower() in {"true", "false"}):
+                result[normalized] = value
+        for key in ("mLightEnabled", "mDeepEnabled"):
+            match = re.search(r"(?<![A-Za-z])" + key + r"\s*=\s*(true|false)\s*$", line, re.I)
             if match and key.lower() in allowed:
                 result[key.lower()] = match.group(1)
+        match = re.search(r"(?<![A-Za-z])mState\s*=\s*(ACTIVE|INACTIVE|IDLE|IDLE_MAINTENANCE)\s*$", line, re.I)
+        if match and "mstate" in allowed:
+            result["mstate"] = match.group(1)
     return result
 
 
-def collect_report(target, devices_listing=None):
+def collect_report(target):
     report = {}
     def query(name, *command):
         try:
             report[name] = selected_shell(target, *command)
+            return True
         except (OSError, subprocess.SubprocessError):
             report[name] = ""
+            return False
     query("manufacturer", "getprop", "ro.product.manufacturer")
     query("model", "getprop", "ro.product.model")
     if report["model"] != MODEL:
@@ -87,15 +93,15 @@ def collect_report(target, devices_listing=None):
     query("battery", "dumpsys", "battery")
     query("idle", "dumpsys", "deviceidle")
     query("low_power", "settings", "get", "global", "low_power")
-    query("packages", "pm", "list", "packages", "com.termux")
+    packages_ok = query("packages", "pm", "list", "packages", "com.termux")
     packages = set(re.findall(r"(?m)^package:(com\.termux(?:\.boot)?)\s*$", report["packages"]))
-    report["termux"] = "installed" if "com.termux" in packages else "absent"
-    report["termux_boot"] = "installed" if "com.termux.boot" in packages else "absent"
+    report["termux"] = ("installed" if "com.termux" in packages else "absent") if packages_ok else "indisponível"
+    report["termux_boot"] = ("installed" if "com.termux.boot" in packages else "absent") if packages_ok else "indisponível"
     return report
 
 
 def available(value):
-    return value if value and value.lower() != "null" else "indisponível"
+    return value if value and value.lower() != "null" and not re.search(r"[\x00-\x1f\x7f]", value) else "indisponível"
 
 
 def render_report(report):
@@ -120,7 +126,7 @@ def render_report(report):
         "Patch de segurança: " + available(report.get("patch", "")),
         "low_ram: " + available(report.get("low_ram", "")),
         "Kernel: " + available(report.get("kernel", "")),
-        "Memória: total " + available(memory.get("memtotal")) + "; disponível " + available(memory.get("memavailable")),
+        "Memória (KiB): total " + available(memory.get("memtotal")) + "; disponível " + available(memory.get("memavailable")),
         "Armazenamento /data (KiB): total " + (str(storage[0]) if len(storage) > 0 else "indisponível") +
         "; usado " + (str(storage[1]) if len(storage) > 1 else "indisponível") +
         "; disponível " + (str(storage[2]) if len(storage) > 2 else "indisponível"),
@@ -142,7 +148,7 @@ def main(argv=None):
     try:
         listing = adb("devices", "-l")
         target = select_target(listing, argv[1] if argv else None)
-        report = collect_report(target, listing)
+        report = collect_report(target)
     except (DiagnosticError, OSError, subprocess.SubprocessError):
         print("Diagnóstico bloqueado; nenhum detalhe do dispositivo foi exibido.", file=sys.stderr)
         return 1
