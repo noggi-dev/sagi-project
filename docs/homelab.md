@@ -14,4 +14,8 @@ Em Debian, use `verificar` e `iniciar`; `instalar`, `atualizar` e `recuperar` re
 
 ## Estado no tablet
 
-Em 25/12/2026, duas instalações via ADB falharam com `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`, inclusive desbloqueado e sem aviso; causa desconhecida. Depois, instalação manual pelo app Arquivos foi confirmada para Termux 0.118.3 e Termux:Boot 0.8.1. Os dois pacotes estavam `stopped=false`, bucket 10 e `RUN_ANY_BACKGROUND=allow`; isso não garante boot. Cópia privada do script teve hash conferido e encaminhamento temporário removido. Python foi iniciado, mas resultado não confirmado. Detalhes e procedimento seguro em [instalação Android](installation.md); diagnóstico em [troubleshooting](troubleshooting.md).
+Em 25/12/2026, duas instalações via ADB falharam com `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`, inclusive desbloqueado e sem aviso; causa desconhecida. Depois, instalação manual pelo app Arquivos foi confirmada para Termux 0.118.3 e Termux:Boot 0.8.1. Os dois pacotes estavam `stopped=false`, bucket 10 e `RUN_ANY_IN_BACKGROUND=allow`; isso não garante boot. Cópia privada do script teve hash conferido e encaminhamento temporário removido. Python e SQLite passaram no teste local do tablet. Detalhes e procedimento seguro em [instalação Android](installation.md); diagnóstico em [troubleshooting](troubleshooting.md).
+
+### Ensaio no M8_4G em 25/12/2026
+
+O instalador preservou `openssl.cnf` com a opção padrão. O Termux executou Python 3.14.11 e a consulta SQLite 3.55.0 em memória. Sem encaminhamento USB, `GET /health` retornou 200, `/` retornou 404 e um `Host` externo retornou 400. Com 15,545 s de execução, o processo consumiu 0,44 s de CPU e atingiu pico de 21.118.976 bytes de RAM. Nova leitura aos 49.94 s: 0.453 s de CPU e pico de 21118976 bytes. Bateria em 22%, 40,4 °C, com alimentação USB. Não é uma medida de autonomia. Este serviço de teste deve ser encerrado antes de iniciar a Sagi.

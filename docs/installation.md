@@ -7,7 +7,7 @@ O ADB autorizado recusou duas tentativas de instalação, inclusive com o tablet
 - Termux 0.118.3, pacote `com.termux`, código 1002; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
 - Termux:Boot 0.8.1, pacote `com.termux.boot`, código 1000; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
 
-Esses estados não garantem inicialização no boot nem funcionamento físico da Sagi. A instalação Python foi iniciada, mas resultado ainda não confirmado. Testes físicos da Sagi, voz real e provedores reais seguem pendentes.
+Esses estados não garantem inicialização no boot nem funcionamento físico da Sagi. O Termux instalou Python 3.14.11; SQLite 3.55.0 passou no teste em memória. Testes físicos da Sagi, voz real e provedores reais seguem pendentes.
 
 ## APKs oficiais e integridade
 
@@ -27,7 +27,7 @@ python3 -m http.server 18766 --bind 127.0.0.1 --directory scripts
 Em outro terminal do notebook:
 
 ```bash
-adb reverse tcp:18766 tcp:18766
+adb -d reverse --no-rebind tcp:18766 tcp:18766
 ```
 
 No Termux, copie para destino privado novo, recusando qualquer destino existente, e confira o hash antes de executar:
@@ -40,7 +40,7 @@ test ! -e "$arquivo"
 printf '%s  %s\n' '3b5f123a8c72cd318ddaf60e6d28f376c84eddc929ac3bdbb4dbb88e8cb943b9' "$arquivo" | sha256sum -c -
 ```
 
-O nome e SHA-256 acima são da cópia privada verificada. Não execute se a conferência falhar. Após a transferência, no notebook remova o encaminhamento com `adb reverse --remove tcp:18766` e encerre o servidor com Ctrl+C. Esse envio foi confirmado; o encaminhamento já foi removido. Nenhuma permissão de armazenamento compartilhado foi solicitada ou concedida.
+O nome e SHA-256 acima são da cópia privada verificada. Não execute se a conferência falhar. Após a transferência, no notebook remova o encaminhamento com `adb -d reverse --remove tcp:18766` e encerre o servidor com Ctrl+C. Esse envio foi confirmado; o encaminhamento já foi removido. Nenhuma permissão de armazenamento compartilhado foi solicitada ou concedida.
 
 ## Iniciar, testar e recuperar
 
@@ -52,7 +52,7 @@ bash ~/.local/bin/sagi-homelab verificar
 bash ~/.local/bin/sagi-homelab iniciar
 ```
 
-`iniciar` mantém o servidor em primeiro plano, restrito a `127.0.0.1:8766`; encerre com Ctrl+C. A verificação local não comprova funcionamento de Sagi no tablet. Instalação de Python ainda sem resultado confirmado.
+`iniciar` mantém o servidor em primeiro plano, restrito a `127.0.0.1:8766`; encerre com Ctrl+C. A verificação local não comprova funcionamento de Sagi no tablet. Confira `http://127.0.0.1:8766/health` no navegador do tablet.
 
 Para atualização, transfira outra cópia para um nome privado novo e confira seu hash antes de executar `bash ~/NOME-VERIFICADO.sh atualizar`. Para recuperar após atualização, use a cópia original confiável: `bash ~/NOME-VERIFICADO.sh recuperar`. Não sobrescreva cópia existente nem backup; detalhes em [homelab](homelab.md).
 
