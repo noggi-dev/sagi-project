@@ -13,6 +13,8 @@ O navegador envia pergunta ao servidor local. O processo encaminha para um prove
 
 A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Cada provedor deve ser iniciado explicitamente; falha não autoriza migração automática nem cobrança.
 
+O modo de tablet `python -I -B sagi.py offline --estado-local` grava somente um contador de inicializações bem-sucedidas do servidor em `~/.local/share/sagi/estado.sqlite3`, com diretório modo 700 e banco modo 600. O contador aparece na linha existente Servidor da Sagi; GET em `/` e `/index.html` não altera o valor. A flag não inicia daemon paralelo e não muda o modo sem flag. Portas ocupadas não contam. SQLite usa apenas biblioteca padrão; cada incremento confirma e fecha a conexão antes de servir. Conversas, voz, dispositivo, chaves e histórico nunca são persistidos. Apenas `~/.local/share/sagi` precisa ser privada (modo 700); pastas ancestrais não mudam de permissão. Banco é criado exclusivamente (modo 600); arquivo vazio e banco sem `application_id` Sagi são recusados sem sobrescrita.
+
 ## Decisões e operação
 
 Python usa biblioteca padrão para reduzir dependências, custo e consumo. A interface concentra animação no navegador; servidor só deve rodar no aparelho escolhido e permanecer restrito a loopback conforme implementação. O tablet modesto exige evitar serviços pesados e execução contínua desnecessária.

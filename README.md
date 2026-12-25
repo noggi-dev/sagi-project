@@ -16,7 +16,7 @@ Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra
 
 A ponte usa a biblioteca padrão do Python. Não coloque chaves no código, HTML, histórico de shell ou Git. Consulte [docs/03-assistente.md](docs/03-assistente.md) antes de configurar um provedor.
 
-Cada processo usa um único provedor. A Sagi não troca de serviço ao falhar. Cada pergunta é independente e não há histórico persistente. As respostas aparecem em legenda. A versão não inclui voz sintetizada, monitoramento do sistema, acesso a arquivos, pareamento ou controle de dispositivos.
+Cada processo usa um único provedor. A Sagi não troca de serviço ao falhar. Cada pergunta é independente e não há histórico persistente. No tablet, `offline --estado-local` registra apenas inicializações bem-sucedidas do servidor em `~/.local/share/sagi/estado.sqlite3`; o painel mostra o contador na linha Servidor da Sagi. O banco privado não guarda conversas. Para iniciar manualmente: `python -I -B sagi.py offline --estado-local`; sem a flag, não grava estado. As instruções de recuperação e limites estão em [instalação Android](docs/installation.md#sagi-local-offline-no-termux). As respostas aparecem em legenda. A versão não inclui voz sintetizada, monitoramento do sistema, acesso a arquivos, pareamento ou controle de dispositivos.
 
 ## Interações
 
