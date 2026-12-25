@@ -7,7 +7,7 @@ O ADB autorizado recusou duas tentativas de instalação, inclusive com o tablet
 - Termux 0.118.3, pacote `com.termux`, código 1002; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
 - Termux:Boot 0.8.1, pacote `com.termux.boot`, código 1000; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
 
-Esses estados não garantem inicialização no boot nem funcionamento físico da Sagi. O Termux instalou Python 3.14.11; SQLite 3.55.0 passou no teste em memória. Testes físicos da Sagi, voz real e provedores reais seguem pendentes.
+Esses estados não garantem inicialização no boot. A validação física de interface e execução offline, medições e limitações constam em [Fase 3](architecture.md#fase-3). Voz real não foi validada.
 
 ## APKs oficiais e integridade
 
@@ -58,6 +58,8 @@ Para atualização, transfira outra cópia para um nome privado novo e confira s
 
 ## Sagi local offline no Termux
 
+A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco e sem túnel. Depois das medições, foi criada a nova pasta privada `~/sagi-5e2208da37` (exemplo de pasta ativa para próximas atualizações); ZIP conferido e arquivos `index.html`, `sagi.py` e `tablet.sh` confirmados. Não use `cp` nem extraia sobre destino existente: crie pasta privada nova e recuse colisões.
+
 No notebook, gere pacote com exatamente três arquivos na raiz:
 
 ```bash
@@ -77,7 +79,7 @@ Use o arquivo de hash confiável no caminho indicado; não guarde nem aceite has
 
 Se o banco estiver corrompido, erro encerra a inicialização sem apagar ou substituir dados. Pare o servidor e preserve o arquivo antes de recuperação: `db="$HOME/.local/share/sagi/estado.sqlite3"; test -f "$db" && test ! -L "$db" && cp -p -- "$db" "$db.recuperacao"`. Após conferir a cópia, mova o banco regular para nome ainda inexistente (`test ! -e "$db.invalido" && test ! -L "$db.invalido" && mv -- "$db" "$db.invalido"`) e inicie com `--estado-local` para criar contador novo. Não remova a cópia antiga até confirmar a recuperação. Para desativar boot, rode `bash "$HOME/sagi-offline-nova/tablet.sh" desativar`; script só move `90-sagi` se conteúdo corresponder exatamente à pasta atual. Ele guarda arquivo em `~/.termux/sagi-boot-disabled.XXXXXX/90-sagi`; restaure com o comando `mv` exibido pelo script. Para atualizar, desative, preserve cópia privada anterior e extraia pacote novo verificado em nova pasta privada; rode o `tablet.sh` novo com `ativar`. Para reverter, desative a versão nova e restaure a cópia anterior verificada em pasta privada, então ative por ela. Não substitua arquivos ou scripts alheios.
 
-Limite: Termux:Boot pode iniciar processo, mas não abre tela nem captura conta. Inicialização automática e comportamento no tablet não foram testados ainda; não há alegação de validação física.
+Limite: Termux:Boot pode iniciar processo, mas não abre tela nem captura conta. O script `~/.termux/boot/90-sagi` foi executado manualmente nessa nova pasta; GET `/` e `/index.html` retornaram HTTP 200 e contador permaneceu em 1 nas duas rotas. Isso não valida reinício físico nem operação sem cabo: esses testes seguem em andamento. Boot iniciado em background após reiniciar Android não é encerrado com Ctrl+C em outro terminal. Para parar, use `pkill -f` somente após identificar PID/comando da instância Sagi correta; para desativar boot, execute o `tablet.sh desativar` da pasta cuja versão corresponda ao script instalado. Preserve `~/.local/share/sagi/estado.sqlite3` ao atualizar ou reverter; banco é compartilhado entre cópias. Para reiniciar, desative o script correto, encerre processo identificado, extraia em nova pasta e ative pelo `tablet.sh` verificado dessa pasta.
 
 ## Reversão
 

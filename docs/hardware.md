@@ -36,6 +36,10 @@ Saída capturada diretamente do tablet via ADB em 25/12/2026. Valores voláteis 
 
 O relatório atual pode divergir desta referência. A coleta não instala nem remove programas.
 
+## Medições da Sagi em execução
+
+Na Fase 3 de 25/12/2026, Python RSS foi 27208 KiB aos 12 s; aos 9 min 24 s, 7152 KiB e 1 s de CPU acumulada. Processo principal Chrome aos 9 min 12 s: 170576 KiB RSS e 45 s de CPU, sem subprocessos. `MemAvailable` caiu de 719568 para 568316 KiB. Bateria USB marcou 23%, com temperaturas 39,8 °C e 40,9 °C em duas amostras. Não são medidas de autonomia nem atribuem consumo total à Sagi. Rotina de animação registrou 20 fps numa amostra, não quadros do display. Mais contexto em [Fase 3](architecture.md#fase-3).
+
 ## Reversão
 
 Nenhuma alteração de configuração ou instalação é feita; não há reversão necessária. Para encerrar o acesso USB, desconecte o cabo e desative a depuração USB nas opções do desenvolvedor.

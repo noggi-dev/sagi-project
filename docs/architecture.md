@@ -23,6 +23,16 @@ Não usar root, não expor serviços administrativos ou ADB à internet e não c
 
 Para reverter uma execução local, encerre o processo com Ctrl+C e feche a página. Remova apenas arquivos locais criados pela tarefa, após confirmar que não contêm dados necessários. Não use remoção destrutiva indiscriminada.
 
+## Fase 3
+
+Primeira cópia privada `~/sagi-7057b9cbb4` rodou no Termux/Android 13 offline, sem banco e sem túnel. No Chrome do M8_4G, deslize abriu painel, Sagi no canto e toque retornou; digitar `abrir painel` funcionou. Pergunta livre sem modelo deu erro controlado. Toque duplo simulado expirou; dois toques nativos Android confirmaram `document.fullscreenElement === true`. Voz real não validada.
+
+Sagi ficou visível aos 123 s. Rotina de animação marcou 20 fps numa amostra; isso não mede quadros do display. Python aos 12 s: RSS 27208 KiB. Aos 9 min 24 s: RSS 7152 KiB e CPU acumulada 1 s. Chrome principal aos 9 min 12 s: RSS 170576 KiB e CPU 45 s, sem subprocessos. `MemAvailable` caiu de 719568 para 568316 KiB. Bateria USB: 23%, temperaturas 39,8 °C e 40,9 °C em duas amostras. Não inferir autonomia nem atribuir todo consumo à Sagi.
+
+Após medições, ativados SQLite e Termux:Boot na nova pasta privada `~/sagi-5e2208da37` (nome de exemplo para próximas atualizações). `index.html`, `sagi.py` e `tablet.sh` confirmados; ZIP conferido. Execução manual de `sh ~/.termux/boot/90-sagi`: GET `/` e `/index.html` retornaram HTTP 200; inicializações 1 nas duas leituras. Reinício físico e teste sem cabo seguem em andamento; não são resultados concluídos. Procedimento e reversão em [instalação Android](installation.md#sagi-local-offline-no-termux).
+
+Chromium desktop e móvel emulado verificaram duas rotas (`/`, `/index.html`), abertura, recarga, erro HTTP 503, contador com flag nos valores 1 e 2 e ausência de contador sem flag. Esses testes de navegador são distintos da validação física.
+
 ## Estado de validação
 
-Em Chromium com Playwright, desktop 1366x768 e móvel emulado 390x844, `file`, `/` e `/index.html` passaram com provedor fictício. Abertura por comando e retorno por toque, cancelar, entrada vazia, sono, despertar, aviso de voz, resposta e erro sem cota passaram. Isso não valida tablet físico. Testes físicos da Sagi, voz real e provedores reais seguem pendentes; instalação Python no tablet foi iniciada, resultado não confirmado. Registre cada resultado como simulado ou físico.
+Em Chromium com Playwright, desktop 1366x768 e móvel emulado 390x844, `file`, `/` e `/index.html` passaram com provedor fictício. Abertura por comando e retorno por toque, cancelar, entrada vazia, sono, despertar, aviso de voz, resposta e erro sem cota passaram. Isso não valida tablet físico. Voz real e provedores reais seguem pendentes. Reinício físico e operação sem cabo seguem em andamento. Registre cada resultado como simulado ou físico.

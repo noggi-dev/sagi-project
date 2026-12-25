@@ -10,7 +10,7 @@ Se a porta 8766 estiver ocupada, `iniciar` falha sem escolher outra porta. Encer
 
 Em 25/12/2026, ADB autorizado recusou duas instalações, inclusive com tablet desbloqueado e sem aviso: `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`. Causa desconhecida. Não force a instalação, não use root nem desative proteções. Depois, Termux 0.118.3 e Termux:Boot 0.8.1 foram instalados manualmente pelo app Arquivos. Ambos constavam `stopped=false`, bucket 10 e `RUN_ANY_IN_BACKGROUND=allow`; isso não garante inicialização no boot. Os APKs oficiais, hashes e assinaturas conferidas estão em [installation](installation.md).
 
-Cópia do script foi transferida para diretório privado via `adb reverse` temporário na porta 18766, sem pedir acesso ao armazenamento compartilhado. `sha256sum -c` confirmou `3b5f123a8c72cd318ddaf60e6d28f376c84eddc929ac3bdbb4dbb88e8cb943b9` para `~/sagi-3b5f123a8c.sh`; encaminhamento removido. A instrução reproduzível, com recusa de sobrescrita, está em [installation](installation.md). Python e SQLite foram confirmados pelo teste local do tablet.
+Cópia privada do script do homelab foi transferida via `adb reverse` temporário e hash conferido; instrução em [installation](installation.md). A validação física separada da Sagi está em [Fase 3](architecture.md#fase-3).
 
 ## Reversão
 
@@ -20,4 +20,4 @@ Para atualizar, rode uma nova cópia revisada e verificada: `bash ~/NOME-VERIFIC
 
 ## O que falta validar
 
-Testes locais cobrem verificação, HTTP/Host/rota e operações de arquivo em fixture temporária sem chamar `pkg` real. Não comprovam inicialização no boot, Sagi física, voz real, provedores reais, consumo ou comportamento prolongado no tablet. Registre resultados físicos separadamente; não infira sucesso local.
+Testes locais cobrem verificação, HTTP/Host/rota e operações de arquivo em fixture temporária sem chamar `pkg` real. Não comprovam reinício físico, operação sem cabo, voz real, provedores reais, autonomia ou comportamento prolongado no tablet. Reinício físico e teste sem cabo estão em andamento; veja [Fase 3](architecture.md#fase-3).
