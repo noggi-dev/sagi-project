@@ -1,6 +1,6 @@
 # 02 · Plano do M8_4G
 
-O aparelho informado usa Android 13, 2 GB de RAM e 32 GB de armazenamento total. Ainda faltam a quantidade de espaço livre, a arquitetura do processador, a versão do navegador e a atualização de segurança. O nome M8_4G sozinho não confirma a variante.
+O M8_4G usa Android 13, 2 GB de RAM e 32 GB de armazenamento nominal. Consulte o [diagnóstico medido](hardware.md) e os [resultados da instalação](architecture.md#fase-3). Este plano inicial conserva os ensaios de longa duração ainda pendentes.
 
 ## Distribuição inicial
 

@@ -20,4 +20,4 @@ Para atualizar, rode uma nova cópia revisada e verificada: `bash ~/NOME-VERIFIC
 
 ## O que falta validar
 
-Testes locais cobrem verificação, HTTP/Host/rota e operações de arquivo em fixture temporária sem chamar `pkg` real. Não comprovam reinício físico, operação sem cabo, voz real, provedores reais, autonomia ou comportamento prolongado no tablet. Reinício físico e teste sem cabo estão em andamento; veja [Fase 3](architecture.md#fase-3).
+Testes locais cobrem verificação, HTTP/Host/rota e operações de arquivo em fixture temporária sem chamar `pkg` real. Não comprovam reinício físico, operação sem cabo, voz real, provedores reais, autonomia ou comportamento prolongado no tablet. O reinício foi confirmado por ADB e a recarga sem cabo foi confirmada pelo usuário. Veja [Fase 3](architecture.md#fase-3).
