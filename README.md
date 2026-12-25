@@ -1,46 +1,55 @@
-# Sagi ↗ Projeto Sagitário
+# Sagi
 
-Uma personagem digital que vive na tela de um tablet. A versão 0.3 tem um rosto geométrico animado, um painel que aparece por gesto ou voz e três opções para responder a perguntas. O notebook pode ficar desligado no modo OpenRouter executado no tablet.
+Sagi é uma companhia pessoal de IA com avatar digital expressivo, infraestrutura auto-hospedada e integração entre dispositivos. A versão 0.3 oferece personagem geométrica animada, interação por gestos e texto e uma ponte Python para provedores de respostas. O modo offline permite explorar a interface sem instalar dependências.
 
 ![Sagi com olhos assimétricos, rosto de polígonos e flecha de Sagitário](arte/sagi.png)
 
-## Experimentar
+## Começar
 
-Abra [index.html](index.html) para ver a Sagi offline. Para fazer perguntas a um modelo, execute [sagi.py](sagi.py) no aparelho escolhido e abra a página que ele servir. A ponte requer Python 3.10 ou mais recente e usa somente a biblioteca padrão.
+Abra [index.html](index.html) em navegador moderno para experimentar a interface offline. Para conversar com um modelo, execute a ponte no aparelho escolhido:
 
-| Objetivo | Modo | Requisito |
+| Modo | Comando | Requisitos |
 | --- | --- | --- |
-| Ver a Sagi sem internet | Abrir o HTML | Navegador |
-| Conversar sem ligar o notebook | `python sagi.py openrouter` | Termux no tablet, internet e chave do OpenRouter |
-| Manter a pergunta digitada no notebook | `python3 sagi.py ollama` | Ollama com Qwen3 baixado no Acer |
-| Pedir ajuda técnica | `python3 sagi.py codex` | Codex CLI autenticado pelo ChatGPT, internet e confirmação no terminal |
+| OpenRouter | `python3 sagi.py openrouter` | Python 3.10+, internet e chave configurada localmente |
+| Ollama | `python3 sagi.py ollama` | Python 3.10+ e Ollama acessível no Acer |
+| Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado e confirmação no terminal |
 
-**[Instalação, escolha de modelo e limites](docs/03-assistente.md)**
+A ponte usa a biblioteca padrão do Python. Não coloque chaves no código, HTML, histórico de shell ou Git. Consulte [docs/03-assistente.md](docs/03-assistente.md) antes de configurar um provedor.
 
-Cada processo usa um único provedor. Encerre com Ctrl+C antes de trocar e recarregue a página. A Sagi não troca de serviço ao falhar. Cada pergunta é independente, sem histórico persistente. As respostas aparecem em legenda. A versão não inclui voz sintetizada, monitoramento do sistema, acesso a arquivos, pareamento ou controle de dispositivos.
+Cada processo usa um único provedor. A Sagi não troca de serviço ao falhar. Cada pergunta é independente e não há histórico persistente. As respostas aparecem em legenda. A versão não inclui voz sintetizada, monitoramento do sistema, acesso a arquivos, pareamento ou controle de dispositivos.
 
 ## Interações
 
-| Gesto | Resultado |
-| --- | --- |
-| Tocar ou mover o dedo | Piscar ou acompanhar o toque |
-| Dois toques | Alternar a tela cheia, se permitido |
-| Deslizar para cima | Abrir o painel. Um toque na Sagi no canto volta à tela principal |
-| Deslizar para a esquerda ou pressionar / | Mostrar o campo de texto. Enter envia, Esc cancela |
-| Segurar por 0,6 segundo | Ativar a opção de voz. Na primeira vez, leia o aviso e segure novamente se concordar |
-| Teclado | H alterna o painel, V ativa a voz, Esc cancela a escuta |
+- Toque ou mova o dedo para piscar ou acompanhar o toque.
+- Toque duas vezes para alternar tela cheia, se permitido.
+- Deslize para cima para abrir painel; toque na Sagi no canto para voltar.
+- Deslize à esquerda ou pressione `/` para abrir texto; Enter envia e Esc cancela.
+- Segure por 0,6 segundo para ativar voz. Leia o aviso na primeira vez.
+- `H` alterna painel, `V` ativa voz e Esc cancela escuta.
 
-Os pedidos “abrir painel”, “volta”, “dorme” e “acorda” são tratados pela própria interface, sem chamada ao modelo. Ao usar voz, o navegador pode processar áudio em servidores externos, inclusive no modo Ollama. Prefira digitar para uma experiência local. [Compatibilidade da Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+O navegador pode processar áudio em servidores externos ao usar reconhecimento de voz, inclusive no modo Ollama. Prefira digitar para uma experiência local.
 
-## Testes e colaboração
+## Testes
 
-Execute na pasta do projeto.
+Na raiz do projeto:
 
 ```bash
 node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-O primeiro teste simula eventos, voz e a resposta da ponte. O segundo sobe um servidor temporário em loopback e simula as respostas dos três provedores. Não há uso de créditos nos testes. A validação em aparelhos físicos e com contas reais continua pendente.
+Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Validação em aparelhos físicos, navegadores específicos e contas reais continua pendente.
 
-Consulte a [direção de arte](docs/01-personagem.md), o [plano para o M8_4G](docs/02-homelab.md), a [etapa de dispositivos](docs/04-dispositivos.md) e o [guia de publicação](docs/publicacao.md). Licença proposta para o código e a documentação em [LICENSE](LICENSE). O conceito visual foi gerado com IA e redesenhado em SVG. Não distribuímos pesos de modelos.
+## Documentação
+
+- [Arquitetura e limites](docs/architecture.md)
+- [Direção de arte](docs/01-personagem.md)
+- [Plano para M8_4G](docs/02-homelab.md)
+- [Assistente e provedores](docs/03-assistente.md)
+- [Dispositivos](docs/04-dispositivos.md)
+- [Publicação](docs/publicacao.md)
+- [Contribuição](CONTRIBUTING.md)
+- [Segurança e privacidade](SECURITY.md)
+- [Histórico de mudanças](CHANGELOG.md)
+
+Código e documentação sob licença MIT, conforme [LICENSE](LICENSE). O conceito visual foi gerado com IA e redesenhado em SVG; pesos de modelos não são distribuídos.

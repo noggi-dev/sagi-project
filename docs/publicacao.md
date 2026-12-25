@@ -1,31 +1,30 @@
-# Publicação no GitHub
+# Publicação
 
-O nome sugerido para o repositório é `sagi`. Esta versão inclui uma proposta de licença MIT para o código e a documentação. Confira a licença, a atribuição e as condições de distribuição das artes antes de publicar. Registre a origem e os termos de qualquer voz, fonte ou modelo que vier a ser incluído.
+## Estado da importação
 
-## Primeira publicação
+A base v0.3 foi importada do diretório ativo `sagi/`; os 13 arquivos correspondem byte a byte aos 13 arquivos de `Sagi-v0.3.zip`. Nenhum histórico dos pacotes anteriores foi fabricado. A tag local anotada `v0.3.0` identifica esta importação.
 
-Em uma pasta nova, com o pacote extraído e o GitHub CLI autenticado, confira a lista de arquivos antes de fazer o primeiro commit. Os comandos abaixo pressupõem que você está dentro da pasta que contém o README.
+Inventário das referências fornecidas:
 
-```bash
-git init -b main
-git add .gitignore LICENSE README.md arte docs index.html sagi.py testes
-git diff --cached --stat
-git status --short
-```
+- `Sagi-v0.3.zip`: 13 arquivos, todos idênticos aos correspondentes no projeto ativo.
+- `historico/Sagi-v0.1.zip`: inclui artes `conceito.png` e `expressoes.png`.
+- `historico/Sagi-v0.2.zip`: inclui arte `sagi.png`.
+- `Sagi-v0.3.zip`: inclui `arte/sagi.png`, idêntico a `artes/04-avatar-geometrico.png`.
+- `Sagi.html` é idêntico ao `index.html` ativo e ao HTML interno do ZIP v0.3.
+- O HTML externo `Sagi.html` não é idêntico ao HTML interno dos ZIPs v0.1 ou v0.2; não se assume essa identidade.
+- `artes/` contém seis arquivos. Foram preservados cinco em `arte/`: `01-conceito.png`, `02-expressoes.png`, `03-avatar-digital.png`, `03-avatar-digital.svg` e `04-avatar-geometrico.svg`. Não se repetiu o PNG v0.3 já presente como `arte/sagi.png`.
+- `01-conceito.png` tem metadados `caBX` com valores em formato de e-mail. A triagem não encontrou correspondência com o e-mail pessoal configurado nem com provedores pessoais comuns; valores não foram exibidos. Permanecem revisáveis antes de qualquer publicação pública.
 
-Verifique que não há chaves, endereços privados, áudios, históricos, identificadores dos dispositivos nem capturas pessoais. Se o nome estiver disponível e a intenção for tornar o conteúdo público, use os comandos a seguir. O último cria um repositório público e envia os arquivos.
+## Publicação futura
 
-```bash
-git commit -m "feat: adiciona avatar geométrico e provedores de texto"
-gh repo create sagi --public --source=. --remote=origin --push
-```
+Nome sugerido do repositório: `sagi`.
 
-Se já houver um repositório, prefira uma branch e uma revisão antes da integração. Não sobrescreva o histórico existente.
+Descrição: `An open-source personal AI companion with an expressive digital avatar, self-hosted infrastructure and cross-device integration.`
 
-## Registro das próximas etapas
+Antes de publicar, confirme titularidade do nome, licença e atribuição das artes, revise arquivos staged e segredos, autentique o GitHub CLI e verifique a conta e repositório remoto existentes. GitHub CLI e credenciais de ambiente não estavam disponíveis na fase 0; autenticação e verificação da conta seguem pendentes. Não houve conexão ou publicação remota. Exija aprovação explícita antes de tornar o repositório público.
 
-Criar uma issue por pergunta de projeto e fechar com evidência. Para a primeira, registrar se as expressões são legíveis no tablet. Para a segunda, preencher a tabela de repouso e reinício. Para a terceira, comparar o desempenho em português. Para a quarta, registrar se a interrupção realmente impede novas entradas.
+Após autenticar, confira conta e destino sem criar ou enviar alterações. Mostre ao responsável a lista e diff exatos que seriam enviados. Só depois da aprovação, escolha fluxo de revisão compatível com eventual histórico remoto; nunca force push nem sobrescreva histórico. Não execute publicação nesta fase.
 
-Usar `feat:` para novas funções, `fix:` para correções e `docs:` para documentação. Descrever cada mudança em uma frase e incluir como testá-la.
+## Próximas validações
 
-[Licenciamento de repositórios](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) · [Criação de repositórios com GitHub CLI](https://cli.github.com/manual/gh_repo_create)
+A publicação não significa instalação no tablet, teste de hardware, uso de contas reais nem validação em navegadores específicos. Complete essas verificações nas fases correspondentes e registre resultados reais.

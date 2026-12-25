@@ -1,0 +1,42 @@
+<svg id="sagi" viewBox="-72 -70 1400 1400" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">
+<defs>
+ <path id="nova" d="M0 -68L18 -19L69 0L18 17L0 67L-18 18L-68 0L-19 -18Z"/>
+ <g id="iris"><circle r="106" fill="#047bff"/><circle r="70" fill="#030310"/><path fill="#fff8e9" d="M30 -89L55 -54L30 -19L6 -54Z"/></g>
+ <clipPath id="leftDisc"><circle cx="416" cy="737" r="108"/></clipPath>
+ <clipPath id="rightDisc"><circle cx="852" cy="627" r="162"/></clipPath>
+</defs>
+<g id="orbit" fill="#00f6da">
+ <path d="M161 135h45v45h-45zM120 190h28v28h-28zM971 934h41v41h-41zM937 980h23v23h-23z"/>
+ <path fill="#bd20ff" d="M1091 402h41v41h-41zM1144 446h23v23h-23zM298 962h38v38h-38zM265 1004h22v22h-22z"/>
+</g>
+<g id="torso" fill="#ff4a00">
+ <path d="M386 1023L553 1073L530 1158Z M697 1074L865 1022L722 1158Z"/>
+ <g id="star" fill="#fff7ed"><use xlink:href="#nova" x="627" y="1155"/></g>
+</g>
+<g id="head" fill="#030310">
+ <g id="wingL"><path fill="#211557" d="M123 940L203 714L352 636Z"/><path fill="#bd20ff" d="M123 940L163 831L297 696Z"/></g>
+ <g id="wingR"><path fill="#211557" d="M960 476L1181 610L995 730Z"/><path fill="#bd20ff" d="M960 476L1181 610L1009 552Z"/></g>
+ <path fill="#04f2dc" d="M385 594L561 505L501 671Z M584 688L740 418L743 505Z M746 501L817 387L946 465Z"/>
+ <path fill="#04f2dc" d="M256 795L420 826L541 766L496 704L606 580L560 709L669 676L578 868L659 997L627 1074Z"/>
+ <path fill="#79fac0" d="M627 1074L596 962L577 868L698 686L821 791L1034 749Z"/>
+ <path d="M248 782L372 580L503 666L559 777L487 826L401 846Z M683 662L774 493L948 455L1050 602L964 760L845 795L726 750Z"/>
+ <g id="openL"><circle cx="416" cy="737" r="117"/><circle cx="416" cy="737" r="108" fill="#fff7ed"/>
+ <g clip-path="url(#leftDisc)"><g id="gazeL"><use xlink:href="#iris" transform="translate(436 728) scale(.69)"/></g></g></g>
+ <g id="openR"><circle cx="852" cy="627" r="175"/><circle cx="852" cy="627" r="162" fill="#fff7ed"/>
+ <g clip-path="url(#rightDisc)"><g id="gazeR"><use xlink:href="#iris" transform="translate(848 627)"/></g></g></g>
+ <path id="shutL" fill="#fff7ed" opacity="0" d="M306 760L405 681L519 747L408 730Z"/>
+ <path id="shutR" fill="#fff7ed" opacity="0" d="M692 671L824 530L1001 616L837 593Z"/>
+ <path d="M383 863H412L442 904H414Z M423 863H451L481 904H453Z M802 861L834 813L865 810L833 859Z M845 859L877 811L909 808L876 857Z"/>
+ <g id="mouth"><path d="M509 886L785 811L644 1030Z"/>
+ <path id="tongue" fill="#b921ff" d="M580 943L696 911L642 1015Z"/>
+ <path id="fang" fill="#fff7ed" d="M683 849L740 834L706 894Z"/></g>
+ <path id="rest" opacity="0" d="M519 883L643 871L771 816L646 905Z"/>
+ <g id="fringe">
+ <path fill="#211557" d="M39 440L258 200L824 22L563 363L898 171L757 466L763 359L497 675L599 426L45 755L138 530L460 301Z"/>
+ <path fill="#be20ff" d="M39 440L258 200L824 22L257 270Z M46 755L138 526L460 301L222 557L566 443Z M563 363L626 280L898 171Z"/>
+ </g>
+ <path id="brow" fill="#02f5dd" d="M985 365L1019 317L1044 319L1009 366Z" opacity="0"/>
+ <path id="pin" fill="#ff4a00" d="M854 339L1043 159L948 114L1198 60L1162 289L1108 208L930 407Z"/>
+</g>
+<g id="spark" opacity="0" fill="#fff7ed"><use xlink:href="#nova" transform="translate(1132 798) scale(.82)"/><use xlink:href="#nova" transform="translate(1213 750) scale(.33)"/><use xlink:href="#nova" transform="translate(106 544) scale(.4)"/></g>
+</svg>
