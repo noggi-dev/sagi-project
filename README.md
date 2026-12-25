@@ -48,6 +48,7 @@ Os testes simulam eventos da interface e respostas da ponte; não usam créditos
 - [Assistente e provedores](docs/03-assistente.md)
 - [Dispositivos](docs/04-dispositivos.md)
 - [Publicação](docs/publicacao.md)
+- [Diagnóstico de hardware](docs/hardware.md)
 - [Contribuição](CONTRIBUTING.md)
 - [Segurança e privacidade](SECURITY.md)
 - [Histórico de mudanças](CHANGELOG.md)

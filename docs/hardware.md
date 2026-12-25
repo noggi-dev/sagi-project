@@ -1,0 +1,26 @@
+# Diagnóstico de hardware
+
+## Coleta local
+
+Execute `python3 scripts/diagnostico.py` com ADB disponível. Se mais de um dispositivo aparecer, selecione explicitamente com `python3 scripts/diagnostico.py --transport-id ID`. O script aceita somente o tablet `M8_4G` autorizado por USB e confirma novamente `ro.product.model` pelo transporte selecionado. Sem alvo USB autorizado, com modelo diferente ou seleção inválida, bloqueia o relatório. Não use serial como seletor.
+
+A consulta é somente leitura. A listagem `adb devices -l` fica apenas em memória; cada comando de shell usa `adb -t ID`. O script não imprime nem grava serial, nome pessoal, rede, chave, resposta bruta, dump ou arquivo local privado. Só mostra campos escolhidos. Não oferece REPL nem altera configurações. Erros não exibem mensagens de ADB nem saída do aparelho.
+
+## Medições de referência
+
+Medições informadas pelo operador em 25/12/2026, antes de instalar programas. Não representam validação atual do aparelho pelo script.
+
+- **Host:** Acer Aspire A515-45; Debian GNU/Linux 13 trixie, x86_64; kernel `6.12.115+deb13.1-amd64`; memória total `11581356 KiB`; SSD `476,9 GiB`; ADB `1.0.41`, `34.0.5-debian`.
+- **Tablet:** Multilaser `M8_4G`; Android 13, SDK 33, patch `2025-08-05`; kernel `4.19.191 aarch64`; SoC `MT6762` (Mediatek), hardware `mt8768`, plataforma `mt6765`; 8 CPUs `0xd03`; ABIs `arm64-v8a,armeabi-v7a,armeabi`; tela `800x1280`.
+- **Memória:** total `1850784 KiB`, disponível `794488 KiB`; swap total `1388084 KiB`, livre `897260 KiB`.
+- **Armazenamento:** `/data`, total `24095712 KiB`, disponível `17945248 KiB`; capacidade nominal `32 GB`.
+- **Bateria:** nível `14%`, carregando por USB, health `2`, `3838 mV`, `38,1 °C`.
+- **Limites:** `low_ram=true`; Doze leve e profundo habilitados e `ACTIVE` enquanto carregava; economia `0`; `max_cached_processes=32`; `background_settle_time=60000`.
+- **Segurança:** `no_install_unknown_sources` relatado pelo sistema. Isso não permite inferir efetividade para shell.
+- **Programas:** Chrome `158.0.8127.107`; WebView `159.0.8154.107`; `pm list packages -u com.termux` vazio. Termux e Termux:Boot não estavam instalados antes da instalação.
+
+O script informa a verificação atual de Termux separada da referência histórica. Não instala nem remove programas.
+
+## Reversão
+
+Nenhuma alteração de configuração ou instalação é feita; não há reversão necessária. Para remover o utilitário, apague `scripts/diagnostico.py`, `testes/test_diagnostico.py` e esta documentação, e reverta as referências em README e changelog.

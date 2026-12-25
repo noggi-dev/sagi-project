@@ -5,6 +5,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Diagnóstico local, somente leitura, de hardware autorizado M8_4G e medições de referência.
 - Documentação de arquitetura, contribuição e segurança.
 - Inventário da importação e materiais de arte sem duplicação.
 
