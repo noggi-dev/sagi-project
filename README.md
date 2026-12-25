@@ -42,6 +42,9 @@ Os testes simulam eventos da interface e respostas da ponte; não usam créditos
 
 ## Documentação
 
+- [Instalação Android do homelab](docs/installation.md)
+- [Homelab mínimo e comandos](docs/homelab.md)
+- [Diagnóstico e reversão](docs/troubleshooting.md)
 - [Arquitetura e limites](docs/architecture.md)
 - [Direção de arte](docs/01-personagem.md)
 - [Plano para M8_4G](docs/02-homelab.md)

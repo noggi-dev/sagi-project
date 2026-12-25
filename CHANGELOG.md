@@ -5,6 +5,8 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Script de homelab local temporário e independente, com verificação, health check restrito a loopback, atualização e recuperação.
+- Instruções Android, diagnóstico e reversão do homelab; testes locais sem dispositivo ou `pkg` real.
 - Diagnóstico local, somente leitura, de hardware autorizado M8_4G e medições de referência.
 - Documentação de arquitetura, contribuição e segurança.
 - Inventário da importação e materiais de arte sem duplicação.
