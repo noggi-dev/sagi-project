@@ -53,6 +53,12 @@ class HomelabTests(unittest.TestCase):
             self.assertEqual(saved.read_text(), saved_content)
             self.assertEqual(foreign.read_text(), "keep me\n")
             installed.write_text("foreign boot data\n")
+            import shlex
+            restore = shlex.split(disabled.stdout.split('restaure com ', 1)[1])
+            result = subprocess.run(restore, env={**os.environ, **env}, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(installed.read_text(), "foreign boot data\n")
+            self.assertEqual(saved.read_text(), saved_content)
             refused = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(installed.read_text(), "foreign boot data\n")

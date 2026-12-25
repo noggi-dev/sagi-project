@@ -49,5 +49,5 @@ else
     [ -f "$target" ] && [ ! -L "$target" ] && cmp -s -- "$expected" "$target" || fail '90-sagi não corresponde a esta pasta Sagi; nada foi alterado.'
     saved_dir=$(mktemp -d "$termux/sagi-boot-disabled.XXXXXX") || fail 'Não foi possível criar destino privado.'
     mv -- "$target" "$saved_dir/90-sagi" || { rmdir -- "$saved_dir"; fail 'Não foi possível guardar o script fora de boot.'; }
-    printf 'Boot desativado. Script guardado em %s/90-sagi; restaure com mv -- %s/90-sagi %s\n' "$saved_dir" "$saved_dir" "$target"
+    printf 'Boot desativado. Script guardado em %s/90-sagi; restaure com bash %s/tablet.sh ativar\n' "$saved_dir" "$root"
 fi

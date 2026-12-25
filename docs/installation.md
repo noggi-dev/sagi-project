@@ -35,7 +35,7 @@ No Termux, copie para destino privado novo, recusando qualquer destino existente
 ```bash
 set -eu
 arquivo="$HOME/sagi-3b5f123a8c.sh"
-test ! -e "$arquivo"
+test ! -e "$arquivo" && test ! -L "$arquivo" || exit 1
 (set -C; curl --fail --silent --show-error http://127.0.0.1:18766/homelab.sh > "$arquivo")
 printf '%s  %s\n' '3b5f123a8c72cd318ddaf60e6d28f376c84eddc929ac3bdbb4dbb88e8cb943b9' "$arquivo" | sha256sum -c -
 ```
@@ -63,8 +63,7 @@ A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco
 No notebook, gere pacote com exatamente três arquivos na raiz:
 
 ```bash
-python3 -m zipfile -c /tmp/sagi-tablet.zip index.html sagi.py scripts/tablet.sh
-sha256sum /tmp/sagi-tablet.zip
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
 ```
 
 Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do terceiro arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
@@ -77,11 +76,11 @@ Para iniciar agora com o contador local na cópia real, execute `python -I -B "$
 
 Use o arquivo de hash confiável no caminho indicado; não guarde nem aceite hash do mesmo pacote sem verificação independente. No Termux, `bash "$HOME/sagi-5e2208da37/tablet.sh" ativar` cria `~/.termux/boot/` se necessário e instala, sem sobrescrever arquivo existente, `90-sagi`. Não inicia servidor naquele momento. Após reiniciar o Android, Termux:Boot executa Sagi em loopback `127.0.0.1:8765` com `offline --estado-local`; abra `http://127.0.0.1:8765/`. Painel mostra **Local · sem modelo** e contador na linha Servidor da Sagi. Comandos locais existentes seguem disponíveis; perguntas livres recebem HTTP 503 em português. Sem chave, rede, subprocesso ou armazenamento de conversa.
 
-Se o banco estiver corrompido, erro encerra a inicialização sem apagar ou substituir dados. Pare o servidor e preserve o arquivo antes de recuperação: `db="$HOME/.local/share/sagi/estado.sqlite3"; test -f "$db" && test ! -L "$db" && cp -p -- "$db" "$db.recuperacao"`. Após conferir a cópia, mova o banco regular para nome ainda inexistente (`test ! -e "$db.invalido" && test ! -L "$db.invalido" && mv -- "$db" "$db.invalido"`) e inicie com `--estado-local` para criar contador novo. Não remova a cópia antiga até confirmar a recuperação. Para desativar boot, rode `bash "$HOME/sagi-5e2208da37/tablet.sh" desativar` somente se `90-sagi` corresponder a essa cópia; script só move `90-sagi` se conteúdo corresponder exatamente à pasta atual. Ele guarda arquivo em `~/.termux/sagi-boot-disabled.XXXXXX/90-sagi`; restaure com o comando `mv` exibido pelo script. Para atualizar, desative, preserve cópia privada anterior e extraia pacote novo verificado em nova pasta privada; rode o `tablet.sh` novo com `ativar`. Para reverter, desative a versão nova e restaure a cópia anterior verificada em pasta privada, então ative por ela. Não substitua arquivos ou scripts alheios.
+Se o banco estiver corrompido, erro encerra a inicialização sem apagar ou substituir dados. Pare o servidor e preserve o arquivo antes de recuperação: `db="$HOME/.local/share/sagi/estado.sqlite3"; test -f "$db" && test ! -L "$db" && test ! -e "$db.recuperacao" && test ! -L "$db.recuperacao" && cp -pn -- "$db" "$db.recuperacao"`. Após conferir a cópia, mova o banco regular para nome ainda inexistente (`test ! -e "$db.invalido" && test ! -L "$db.invalido" && mv -- "$db" "$db.invalido"`) e inicie com `--estado-local` para criar contador novo. Não remova a cópia antiga até confirmar a recuperação. Para desativar boot, rode `bash "$HOME/sagi-5e2208da37/tablet.sh" desativar` somente se `90-sagi` corresponder a essa cópia; script só move `90-sagi` se conteúdo corresponder exatamente à pasta atual. Ele guarda arquivo em `~/.termux/sagi-boot-disabled.XXXXXX/90-sagi`; para restaurar, use `bash "$HOME/sagi-5e2208da37/tablet.sh" ativar`. Ignore a sugestão de `mv` de cópias antigas: ela pode sobrescrever outro arquivo. Para atualizar, desative, preserve cópia privada anterior e extraia pacote novo verificado em nova pasta privada; rode o `tablet.sh` novo com `ativar`. Para reverter, desative a versão nova e restaure a cópia anterior verificada em pasta privada, então ative por ela. Não substitua arquivos ou scripts alheios.
 
 Termux:Boot inicia somente o servidor; abra `http://127.0.0.1:8765/` manualmente no Chrome e dê dois toques para tela cheia. Operador autorizou reboot via ADB e desbloqueou sem iniciar Termux manualmente: uptime Android passou de 7242 s a 144 s, Python estava ativo havia 73 s, sem `adb reverse`, e `/` e `/index.html` retornaram HTTP 200 com contador 2. Playwright e eventos nativos confirmaram painel/retorno, contador 2, tela cheia e aviso de voz por toque longo sem consentimento nem escuta. Sem túnel ou encaminhamento USB. Usuário desconectou USB, recarregou e relatou painel com contador 2; isso é relato manual, não telemetria. Áudio real não testado.
 
-Para encerrar servidor iniciado no boot, no Termux identifique o PID exato do processo Sagi e use `kill -TERM PID`; não use `pkill -f`. Para reiniciar, desative `90-sagi` apenas pelo `tablet.sh` pertencente à versão instalada, encerre o PID identificado, então reative. Preserve `~/.local/share/sagi/estado.sqlite3` durante atualização e reversão; contador persiste entre cópias. Ao criar backup de recuperação, recuse destino existente: use `test ! -e "$db.recuperacao" && cp -p -- "$db" "$db.recuperacao"`; não sobrescreva backup anterior. Ao criar cópia nova, use pasta privada inédita; nunca copie nem extraia sobre destino existente.
+Para encerrar servidor iniciado no boot, no Termux identifique o PID exato do processo Sagi e use `kill -TERM PID`; não use `pkill -f`. Para reiniciar, desative `90-sagi` apenas pelo `tablet.sh` pertencente à versão instalada, encerre o PID identificado, então reative. Preserve `~/.local/share/sagi/estado.sqlite3` durante atualização e reversão; contador persiste entre cópias. Ao criar cópia nova, use pasta privada inédita; nunca copie nem extraia sobre destino existente.
 
 A última coleta antes de desconectar USB: bateria 23%, 42,8 °C, status térmico Android 0, Python RSS 6832 KiB e CPU acumulada 1 s aos 12 min 23 s. Não atribuir todo aquecimento à Sagi. Resfriar fora de carga antes de ensaios longos; próximos passos são medir autonomia sem cabo e consumo em repouso.
 
