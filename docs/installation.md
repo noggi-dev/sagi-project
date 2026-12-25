@@ -56,6 +56,29 @@ bash ~/.local/bin/sagi-homelab iniciar
 
 Para atualização, transfira outra cópia para um nome privado novo e confira seu hash antes de executar `bash ~/NOME-VERIFICADO.sh atualizar`. Para recuperar após atualização, use a cópia original confiável: `bash ~/NOME-VERIFICADO.sh recuperar`. Não sobrescreva cópia existente nem backup; detalhes em [homelab](homelab.md).
 
+## Sagi local offline no Termux
+
+No notebook, gere pacote com exatamente três arquivos na raiz:
+
+```bash
+python3 -m zipfile -c /tmp/sagi-tablet.zip index.html sagi.py scripts/tablet.sh
+sha256sum /tmp/sagi-tablet.zip
+```
+
+Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do terceiro arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
+
+```bash
+mkdir -m 700 "$HOME/sagi-offline-nova" && cd "$HOME/sagi-offline-nova" && sha256sum -c /caminho/privado/sagi-tablet.sha256 && python -m zipfile -e /caminho/privado/sagi-tablet.zip .
+```
+
+Execute comandos de ativar, desativar, atualizar ou reverter como `bash "$HOME/sagi-offline-nova/tablet.sh" ativar` (substitua ação conforme necessário).
+
+Use o arquivo de hash confiável no caminho indicado; não guarde nem aceite hash do mesmo pacote sem verificação independente. No Termux, `bash scripts/tablet.sh ativar` cria `~/.termux/boot/` se necessário e instala, sem sobrescrever arquivo existente, `90-sagi`. Não inicia servidor naquele momento. Após reiniciar o Android, Termux:Boot executa Sagi em loopback `127.0.0.1:8765`; abra `http://127.0.0.1:8765/`. Painel mostra **Local · sem modelo**. Comandos locais existentes seguem disponíveis; perguntas livres recebem HTTP 503 em português. Sem chave, rede, subprocesso ou SQLite persistente.
+
+Pare o servidor no Termux com Ctrl+C. Para desativar boot, rode `bash scripts/tablet.sh desativar`; script só move `90-sagi` se conteúdo corresponder exatamente à pasta atual. Ele guarda arquivo em `~/.termux/90-sagi.disabled`; restaure com o comando `mv` exibido pelo script. Para atualizar, desative, preserve cópia privada anterior e extraia pacote novo verificado em nova pasta privada; rode o `tablet.sh` novo com `ativar`. Para reverter, desative a versão nova e restaure a cópia anterior verificada em pasta privada, então ative por ela. Não substitua arquivos ou scripts alheios.
+
+Limite: Termux:Boot pode iniciar processo, mas não abre tela nem captura conta. Inicialização automática e comportamento no tablet não foram testados ainda; não há alegação de validação física.
+
 ## Reversão
 
 Encerre o teste. Remova somente `~/.local/bin/sagi-homelab` se confirmar que foi criado por este procedimento. Remova a cópia privada do script apenas se não precisar dela. Como não houve permissão de armazenamento compartilhado, não há permissão a revogar; se conceder alguma em outro fluxo, revogue-a nas configurações Android. Preserve APKs e dados desejados. Desinstale Termux ou Termux:Boot somente se instalados para este teste e após preservar seus dados, pois a desinstalação pode apagá-los.

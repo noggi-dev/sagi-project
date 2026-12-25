@@ -5,6 +5,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Modo offline local sem chave ou modelo, com perguntas livres respondendo HTTP 503 sem transporte externo; script Termux de boot local reversível.
 - Script de homelab local temporário e independente, com verificação, health check restrito a loopback, atualização e recuperação.
 - Instruções Android, diagnóstico e reversão do homelab; testes locais sem dispositivo ou `pkg` real.
 - Diagnóstico local, somente leitura, de hardware autorizado M8_4G e medições de referência.
