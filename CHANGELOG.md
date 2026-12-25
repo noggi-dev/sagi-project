@@ -12,6 +12,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
+- Teste de despertar aguarda o fim da piscada natural antes de validar abertura dos olhos e confirma estado adormecido.
 - Documentação Android atualizada com instalações manuais confirmadas, falhas ADB de causa desconhecida, cópia privada verificada e limites de validação.
 - README e arquitetura registram testes Chromium em desktop e móvel emulado; validação física, voz e provedores reais seguem pendentes.
 
