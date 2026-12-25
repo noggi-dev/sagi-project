@@ -42,7 +42,7 @@ class LiveReportParsingTests(unittest.TestCase):
             "/dev/block/vda 8765432 111111 7654321 2% /data\n",
             "secret battery dump\nlevel: 73\ntemperature: 412\nstatus: 2\nUSB powered: true\n"
             "health: private health\n",
-            "secret idle dump\nmLightEnabled=true\nmDeepEnabled=false\nmState=ACTIVE\n"
+            "secret idle dump\nmLightEnabled=true  mDeepEnabled=false\nmState=ACTIVE mLightState=ACTIVE\n"
             "mScreenOn=private\n",
             "1\n", "package:com.termux\npackage:com.termux.boot\n"
             "package:com.other.private\n",
@@ -56,7 +56,7 @@ class LiveReportParsingTests(unittest.TestCase):
             report = collect_report(target="12")
         output = render_report(report)
         for expected in ("mt6762", "1234567", "8765432", "73%", "41,2 °c",
-                         "termux installed", "termux:boot installed"):
+                         "termux installed", "termux:boot installed", "mlightenabled true", "mstate active"):
             self.assertIn(expected, output.lower())
         for private in ("secret", "private field", "private health", "mscreenon", "com.other.private"):
             self.assertNotIn(private, output.lower())

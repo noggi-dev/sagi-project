@@ -60,10 +60,10 @@ def parse_key_values(output, allowed):
             if normalized in allowed and (value.isdigit() if normalized in {"memtotal", "memavailable", "level", "temperature", "status"} else value.lower() in {"true", "false"}):
                 result[normalized] = value
         for key in ("mLightEnabled", "mDeepEnabled"):
-            match = re.search(r"(?<![A-Za-z])" + key + r"\s*=\s*(true|false)\s*$", line, re.I)
+            match = re.search(r"(?<![A-Za-z])" + key + r"\s*=\s*(true|false)(?=\s|$)", line, re.I)
             if match and key.lower() in allowed:
                 result[key.lower()] = match.group(1)
-        match = re.search(r"(?<![A-Za-z])mState\s*=\s*(ACTIVE|INACTIVE|IDLE|IDLE_MAINTENANCE)\s*$", line, re.I)
+        match = re.search(r"(?<![A-Za-z])mState\s*=\s*(ACTIVE|INACTIVE|IDLE|IDLE_MAINTENANCE)(?=\s|$)", line, re.I)
         if match and "mstate" in allowed:
             result["mstate"] = match.group(1)
     return result
