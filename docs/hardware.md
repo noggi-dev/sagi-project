@@ -17,10 +17,12 @@ Medições coletadas via ADB e ferramentas locais em 25/12/2026, antes de instal
 - **Bateria:** nível `14%`, carregando por USB, health `2`, `3838 mV`, `38,1 °C`.
 - **Limites:** `low_ram=true`; Doze leve e profundo habilitados e `ACTIVE` enquanto carregava; economia `0`; `max_cached_processes=32`; `background_settle_time=60000`.
 - **Segurança:** `no_install_unknown_sources` relatado pelo sistema. Isso não permite inferir efetividade para shell.
-- **Programas:** Chrome `158.0.8127.107`; WebView `159.0.8154.107`; `pm list packages -u com.termux` vazio. Termux e Termux:Boot não estavam instalados antes da instalação.
+- **Programas:** Chrome `158.0.8127.107`; WebView `159.0.8154.107`. Antes da instalação manual, Termux e Termux:Boot ausentes. Em 25/12/2026, instalações manuais confirmadas: Termux `com.termux` 0.118.3 (code 1002) e Termux:Boot `com.termux.boot` 0.8.1 (code 1000). Ambos `stopped=false`, bucket 10 e `RUN_ANY_BACKGROUND=allow`; isso não comprova inicialização no boot. ADB recusou duas instalações, inclusive desbloqueado e sem aviso, com `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`; causa desconhecida.
 
 
 ## Segunda coleta pelo script
+
+Saída coletada antes da instalação manual dos apps; estado atual de instalação consta na seção anterior.
 
 Saída capturada diretamente do tablet via ADB em 25/12/2026. Valores voláteis refletem o momento da coleta. Nenhuma configuração foi alterada.
 

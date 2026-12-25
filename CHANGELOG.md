@@ -12,7 +12,8 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
-- README, regras do repositório, proteção de arquivos locais e instruções de publicação.
+- Documentação Android atualizada com instalações manuais confirmadas, falhas ADB de causa desconhecida, cópia privada verificada e limites de validação.
+- README e arquitetura registram testes Chromium em desktop e móvel emulado; validação física, voz e provedores reais seguem pendentes.
 
 ## [0.3.0] - 2026-12-25
 

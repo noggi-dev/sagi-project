@@ -23,4 +23,4 @@ Para reverter uma execução local, encerre o processo com Ctrl+C e feche a pág
 
 ## Estado de validação
 
-Testes automatizados simulados verificam lógica de interface e ponte. Ainda não há confirmação nesta fase de tablet configurado, medições de consumo, navegador móvel/desktop específico, voz real, contas reais ou implantação persistente. Registre cada resultado como simulado ou físico.
+Em Chromium com Playwright, desktop 1366x768 e móvel emulado 390x844, `file`, `/` e `/index.html` passaram com provedor fictício. Abertura por comando e retorno por toque, cancelar, entrada vazia, sono, despertar, aviso de voz, resposta e erro sem cota passaram. Isso não valida tablet físico. Testes físicos da Sagi, voz real e provedores reais seguem pendentes; instalação Python no tablet foi iniciada, resultado não confirmado. Registre cada resultado como simulado ou físico.

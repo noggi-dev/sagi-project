@@ -1,30 +1,61 @@
-# Instalação de homelab no Android
+# Instalação Android do homelab
 
-Este roteiro prepara apenas um teste local e independente. Não instala Sagi, não inicia serviço no boot e não grava dados do aplicativo. A validação física do tablet ainda não ocorreu.
+## Estado confirmado em 25/12/2026
 
-## Antes de copiar
+O ADB autorizado recusou duas tentativas de instalação, inclusive com o tablet desbloqueado e sem aviso visível: `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`. A causa é desconhecida. Depois da autorização, os APKs foram copiados para `Download/Sagi-0.3.0` sem sobrescrever arquivos; hashes conferidos. No Android, pelo app Arquivos em **Armazenamento interno > Download > Sagi-0.3.0**, a instalação manual dos dois APKs foi confirmada:
 
-No notebook, obtenha os SHA-256 de `com.termux_1002.apk` (Termux 0.118.3), `com.termux.boot_1000.apk` (Termux:Boot 0.8.1) e `homelab.sh` e compare cada valor com fonte segura antes de executar. APKs originais F-Droid e referências oficiais:
+- Termux 0.118.3, pacote `com.termux`, código 1002; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
+- Termux:Boot 0.8.1, pacote `com.termux.boot`, código 1000; `stopped=false`, bucket 10, `RUN_ANY_IN_BACKGROUND=allow`.
 
-- [Instalação oficial do Termux](https://github.com/termux/termux-app#installation)
-- [Termux:Boot](https://github.com/termux/termux-boot)
+Esses estados não garantem inicialização no boot nem funcionamento físico da Sagi. A instalação Python foi iniciada, mas resultado ainda não confirmado. Testes físicos da Sagi, voz real e provedores reais seguem pendentes.
 
-Não confie em hash publicado junto de cópia não verificada. Não desative proteções do Android nem aceite avisos de instalação sem entender a origem. Se o app Arquivos permitir instalação, use-o; se não permitir, pare e investigue, sem contornar a proteção. Instale Termux:Boot somente se necessário e abra-o uma vez para inicializar; este roteiro não configura boot automático.
+## APKs oficiais e integridade
 
-## Copiar e instalar
+- [Termux 0.118.3 no F-Droid](https://f-droid.org/repo/com.termux_1002.apk) — SHA-256 `e6265a57eb5ca363808488e3b01955958bed93bc0c8a0d281849b363b11027ec`.
+- [Termux:Boot 0.8.1 no F-Droid](https://f-droid.org/repo/com.termux.boot_1000.apk) — SHA-256 `6f7cf9b94f539d3efd4af3544ff819947b49395275d8cfa7e5f80de14f3d9cf8`.
 
-1. Preserve `Download/Sagi-0.3.0` e cópias anteriores. No app Arquivos, abra explicitamente `com.termux_1002.apk`; depois, abra explicitamente `com.termux.boot_1000.apk` se a instalação do segundo app for permitida. Pare se Android impedir a abertura; não desative proteção.
-2. Abra Termux. Se precisar conceder acesso compartilhado temporário, rode `termux-setup-storage`, autorize somente se compreender o pedido e revogue essa permissão Android após a cópia. Copie `homelab.sh` para diretório privado no Termux; não confira hash nem execute a cópia diretamente de Download.
-3. No notebook, obtenha SHA-256 do script revisado por fonte segura. No Termux, confira a cópia privada antes de executar, por exemplo `sha256sum ~/homelab.sh`, e compare os valores. Não rode se não coincidir.
-4. No Termux, execute a partir do diretório privado: `bash ~/homelab.sh instalar`. O script aceita instalação apenas no Termux, instala Python via `pkg update` e `pkg install -y python` somente se necessário, testa Python e SQLite e recusa destino existente, inclusive link simbólico.
-5. Rode `bash ~/.local/bin/sagi-homelab verificar`. Não rode `sagi.py`: este estágio termina antes de validar o tablet.
+Assinaturas `.asc` foram verificadas com GnuPG; a chave primária oficial é `37D2C98789D8311948394E3E41E7044E1DBA2E89`, conforme [chaves de assinatura do F-Droid](https://f-droid.org/en/docs/Release_Channels_and_Signing_Keys/). Certificados Android presentes nos APKs também conferidos como iguais. Não contorne a verificação do Android nem use root ou instalação forçada.
 
-A verificação local de Python/SQLite, servidor e cópia em fixture não confirma instalação APK, cópia física ou funcionamento do tablet. Não foi confirmada instalação: ADB ao vivo teve duas recusas, inclusive com tela desbloqueada, `INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed (-22)`. Causa permanece desconhecida; não repetir tentativa nem contornar proteções sem diagnóstico autorizado.
+## Cópia privada manual do script
+
+Alternativa sem permissão de armazenamento compartilhado. Requer ADB autorizado, Termux aberto e `curl` disponível no Termux. No notebook, na raiz do repositório, sirva apenas `scripts/` em loopback e configure encaminhamento temporário:
+
+```bash
+python3 -m http.server 18766 --bind 127.0.0.1 --directory scripts
+```
+
+Em outro terminal do notebook:
+
+```bash
+adb reverse tcp:18766 tcp:18766
+```
+
+No Termux, copie para destino privado novo, recusando qualquer destino existente, e confira o hash antes de executar:
+
+```bash
+set -eu
+arquivo="$HOME/sagi-3b5f123a8c.sh"
+test ! -e "$arquivo"
+(set -C; curl --fail --silent --show-error http://127.0.0.1:18766/homelab.sh > "$arquivo")
+printf '%s  %s\n' '3b5f123a8c72cd318ddaf60e6d28f376c84eddc929ac3bdbb4dbb88e8cb943b9' "$arquivo" | sha256sum -c -
+```
+
+O nome e SHA-256 acima são da cópia privada verificada. Não execute se a conferência falhar. Após a transferência, no notebook remova o encaminhamento com `adb reverse --remove tcp:18766` e encerre o servidor com Ctrl+C. Esse envio foi confirmado; o encaminhamento já foi removido. Nenhuma permissão de armazenamento compartilhado foi solicitada ou concedida.
+
+## Iniciar, testar e recuperar
+
+No Termux, execute somente após conferir o hash:
+
+```bash
+bash ~/sagi-3b5f123a8c.sh instalar
+bash ~/.local/bin/sagi-homelab verificar
+bash ~/.local/bin/sagi-homelab iniciar
+```
+
+`iniciar` mantém o servidor em primeiro plano, restrito a `127.0.0.1:8766`; encerre com Ctrl+C. A verificação local não comprova funcionamento de Sagi no tablet. Instalação de Python ainda sem resultado confirmado.
+
+Para atualização, transfira outra cópia para um nome privado novo e confira seu hash antes de executar `bash ~/NOME-VERIFICADO.sh atualizar`. Para recuperar após atualização, use a cópia original confiável: `bash ~/NOME-VERIFICADO.sh recuperar`. Não sobrescreva cópia existente nem backup; detalhes em [homelab](homelab.md).
 
 ## Reversão
 
-Primeira instalação não cria backup: para reverter, encerre qualquer teste e remova somente `~/.local/bin/sagi-homelab` após conferir que esse é o arquivo criado por este procedimento. Não remova dados de outros apps nem cópias de origem.
-
-Para atualizar, copie nova versão revisada para diretório privado, valide seu SHA-256 contra fonte segura e rode essa cópia: `bash ~/homelab.sh atualizar`. Rodar `bash ~/.local/bin/sagi-homelab atualizar` tenta comparar o instalado consigo mesmo e é recusado como versão idêntica. Atualização preserva a instalação anterior em `~/.local/share/sagi-homelab/backups/sagi-homelab.sh`, fora de diretórios de boot. `bash ~/homelab.sh recuperar` usa a cópia original confiável e restaura o backup validado, mesmo se instalado estiver corrompido, sem apagá-lo nem apagar outros dados. Backup existente impede nova atualização; preserve-o e revise manualmente.
-
-Para reverter primeira instalação, pare o teste e remova somente o script `~/.local/bin/sagi-homelab` criado aqui; restaure permissões de armazenamento que você concedeu, remova os arquivos copiados para diretório privado e remova Termux/Termux:Boot somente se você os instalou para este teste e não precisar deles. Antes de remover apps, preserve cópias e dados desejados; desinstalação pode apagar dados próprios desses apps. Não remova nem altere dados de outros apps.
+Encerre o teste. Remova somente `~/.local/bin/sagi-homelab` se confirmar que foi criado por este procedimento. Remova a cópia privada do script apenas se não precisar dela. Como não houve permissão de armazenamento compartilhado, não há permissão a revogar; se conceder alguma em outro fluxo, revogue-a nas configurações Android. Preserve APKs e dados desejados. Desinstale Termux ou Termux:Boot somente se instalados para este teste e após preservar seus dados, pois a desinstalação pode apagá-los.

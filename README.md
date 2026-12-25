@@ -38,7 +38,7 @@ node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Validação em aparelhos físicos, navegadores específicos e contas reais continua pendente.
+Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Chromium via Playwright passou em desktop 1366x768 e móvel emulado 390x844, com `file`, `/` e `/index.html` e provedor fictício. Testes físicos da Sagi, voz real e provedores reais continuam pendentes; consulte [arquitetura e validação](docs/architecture.md).
 
 ## Documentação
 
