@@ -16,12 +16,16 @@ dados/
 data/
 private/
 identificadores/
-*.sqlite
-*.sqlite3
+*.sqlite*
 *.db
+*.db-wal
+*.db-shm
 *.db-journal
 *.csv
 *.vcf
+
+# Local models
+modelos/
 
 # Audio, captures, and generated personal media
 gravacoes/
