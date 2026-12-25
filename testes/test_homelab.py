@@ -37,7 +37,7 @@ class HomelabTests(unittest.TestCase):
             result = subprocess.run(["bash", str(script), "ativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             installed = boot / "90-sagi"
-            self.assertIn("#!/data/data/com.termux/files/usr/bin/sh\nexec python -I -B '" + str(private) + "/sagi.py' offline\n", installed.read_text())
+            self.assertIn("#!/data/data/com.termux/files/usr/bin/sh\nexec python -I -B '" + str(private) + "/sagi.py' offline --estado-local\n", installed.read_text())
             duplicate = subprocess.run(["bash", str(script), "ativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
             self.assertEqual(foreign.read_text(), "keep me\n")

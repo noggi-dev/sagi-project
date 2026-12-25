@@ -36,6 +36,61 @@ class Bridge(unittest.TestCase):
             self.assertEqual(post({'text':'Oi'})[0],503)
             self.assertEqual(send.call_count,2)
 
+    def test_offline_local_state_persists_successful_starts_only(self):
+        import sqlite3, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)/'home'
+            home.mkdir()
+            share = home/'.local/share'
+            share.mkdir(parents=True, mode=0o755)
+            share.chmod(0o755)
+            path = share/'sagi/estado.sqlite3'
+            for expected in (1, 2):
+                api = sagi.server(sagi.Provider('offline'), 0, estado_local=path)
+                try:
+                    self.assertEqual(api.startup_count, expected)
+                    thread = threading.Thread(target=api.serve_forever, daemon=True)
+                    thread.start()
+                    c = http.client.HTTPConnection('127.0.0.1', api.server_port, timeout=5)
+                    for route in ('/', '/index.html'):
+                        c.request('GET', route)
+                        response = c.getresponse()
+                        page = response.read().decode()
+                        self.assertEqual(response.status, 200)
+                        self.assertIn('inicializações: ' + str(expected), page)
+                    c.close()
+                finally:
+                    api.shutdown()
+                    api.server_close()
+            self.assertEqual(share.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute('SELECT inicializacoes FROM estado').fetchone()[0], 2)
+            disabled = sagi.server(sagi.Provider('offline'), 0)
+            self.assertIsNone(disabled.startup_count)
+            self.assertNotIn('inicializações:', disabled.page.decode())
+            disabled.server_close()
+            occupied = sagi.server(sagi.Provider('offline'), 0, estado_local=path)
+            with self.assertRaises(OSError):
+                sagi.server(sagi.Provider('offline'), occupied.server_port, estado_local=path)
+            occupied.server_close()
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute('SELECT inicializacoes FROM estado').fetchone()[0], 3)
+            empty = share/'sagi/empty.sqlite3'
+            empty.touch(mode=0o600)
+            with self.assertRaises(OSError):
+                sagi.increment_startup(empty)
+            foreign = share/'sagi/foreign.sqlite3'
+            with sqlite3.connect(foreign) as db:
+                db.execute('CREATE TABLE estado (id INTEGER PRIMARY KEY, inicializacoes INTEGER)')
+            foreign.chmod(0o600)
+            original = foreign.read_bytes()
+            with self.assertRaises(OSError):
+                sagi.increment_startup(foreign)
+            self.assertEqual(foreign.read_bytes(), original)
+
     def test_offline_loopback(self):
         api = sagi.server(sagi.Provider('offline'), 0)
         thread = threading.Thread(target=api.serve_forever, daemon=True)

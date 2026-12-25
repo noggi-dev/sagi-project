@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -166,15 +168,69 @@ class Handler(BaseHTTPRequestHandler):
             self.server.gate.release()
 
 
-def server(provider, port=8765):
+STATE_APPLICATION_ID = 0x53414749
+
+
+def increment_startup(path):
+    path = Path(path)
+    for directory in (path.parent.parent.parent, path.parent.parent):
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            raise OSError('Pasta de estado local insegura.')
+    try:
+        path.parent.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = path.parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise OSError('Pasta de estado local insegura.')
+    if path.parent.stat().st_mode & 0o077:
+        raise OSError('Pasta de estado local deve ser privada.')
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        created = True
+    except FileExistsError:
+        created = False
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            raise OSError('Banco de estado local inseguro.')
+        if info.st_mode & 0o077 or info.st_size == 0:
+            raise OSError('Banco de estado local vazio ou não privado.')
+    connection = sqlite3.connect(path)
+    try:
+        app_id = connection.execute('PRAGMA application_id').fetchone()[0]
+        if created:
+            connection.execute('PRAGMA application_id = ' + str(STATE_APPLICATION_ID))
+        elif app_id != STATE_APPLICATION_ID:
+            raise OSError('Banco existente não pertence à Sagi.')
+        connection.execute('CREATE TABLE IF NOT EXISTS estado (id INTEGER PRIMARY KEY CHECK (id = 1), inicializacoes INTEGER NOT NULL)')
+        connection.execute('INSERT INTO estado (id, inicializacoes) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET inicializacoes = inicializacoes + 1')
+        connection.commit()
+        return connection.execute('SELECT inicializacoes FROM estado WHERE id = 1').fetchone()[0]
+    finally:
+        connection.close()
+
+
+def server(provider, port=8765, estado_local=None):
+    template = (ROOT/'index.html').read_text(encoding='utf-8')
     http = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    try:
+        http.startup_count = increment_startup(estado_local) if estado_local else None
+    except BaseException:
+        http.server_close()
+        raise
     http.hosts = {f'{h}:{http.server_port}' for h in ('localhost', '127.0.0.1')}
     http.provider, http.gate = provider, threading.Lock()
     http.session = secrets.token_hex(20)
-    template = (ROOT/'index.html').read_text(encoding='utf-8')
     http.page = template.replace("const backend=''; // SAGI_PROVIDER",
                                  'const backend='+json.dumps(provider.label)+';').replace(
-                                     "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'").encode()
+                                     "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'")
+    if http.startup_count is not None:
+        http.page = http.page.replace("$('server').textContent='Página servida localmente';",
+                                      "$('server').textContent=" + json.dumps(
+                                          'Página servida localmente · inicializações: ' + str(http.startup_count), ensure_ascii=False) + ';')
+    http.page = http.page.encode()
     return http
 
 
@@ -182,14 +238,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('modo', choices=['ollama','openrouter','codex','offline'])
     parser.add_argument('--modelo', choices=MODELS, default=MODELS[1])
+    parser.add_argument('--estado-local', action='store_true')
     args = parser.parse_args()
+    if args.estado_local and args.modo != 'offline':
+        parser.error('--estado-local só está disponível com offline.')
     key = None
     if args.modo == 'openrouter':
         key = os.getenv('OPENROUTER_API_KEY') or getpass.getpass('Chave OpenRouter (oculta): ').strip()
         if not key:
             parser.error('Informe a chave.')
     provider = Provider(args.modo, args.modelo, key)
-    with server(provider) as http:
+    estado_local = Path.home()/'.local/share/sagi/estado.sqlite3' if args.estado_local else None
+    with server(provider, estado_local=estado_local) as http:
         print('Sagi em http://127.0.0.1:8765 ·', provider.label, '· Ctrl+C para sair.')
         try:
             http.serve_forever()

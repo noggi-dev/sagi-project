@@ -25,7 +25,7 @@ fi
 expected=$(mktemp "$termux/.90-sagi.expected.XXXXXX") || fail 'Não foi possível preparar validação.'
 trap 'rm -f -- "$expected"' EXIT
 umask 077
-printf '#!/data/data/com.termux/files/usr/bin/sh\nexec python -I -B '\''%s/sagi.py'\'' offline\n' "$root" > "$expected"
+printf '#!/data/data/com.termux/files/usr/bin/sh\nexec python -I -B '\''%s/sagi.py'\'' offline --estado-local\n' "$root" > "$expected"
 if [ "$command" = ativar ]; then
     if [ -e "$boot" ] || [ -L "$boot" ]; then
         [ -d "$boot" ] && [ ! -L "$boot" ] || fail 'Pasta boot não pode ser link nem arquivo irregular.'
