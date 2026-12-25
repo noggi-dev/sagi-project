@@ -10,6 +10,7 @@ Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra
 
 | Modo | Comando | Requisitos |
 | --- | --- | --- |
+| Local offline (sem conta) | `python3 -I -B sagi.py offline` | Python 3.10+, sem rede, chave ou modelo; perguntas livres retornam HTTP 503 |
 | OpenRouter | `python3 sagi.py openrouter` | Python 3.10+, internet e chave configurada localmente |
 | Ollama | `python3 sagi.py ollama` | Python 3.10+ e Ollama acessível no Acer |
 | Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado e confirmação no terminal |
@@ -38,7 +39,7 @@ node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Chromium desktop e móvel emulado verificaram `/` e `/index.html`, abertura, recarga, erro 503 e contador 1/2 com flag e ausente sem flag. Fase 3 física confirmou painel, toque, digitação, erro sem modelo e tela cheia por toque duplo nativo. Voz real não validada; reinício físico e operação sem cabo em andamento. Evidências e limites em [Fase 3](docs/architecture.md#fase-3).
+Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Chromium desktop e móvel emulado verificaram `/` e `/index.html`, abertura, recarga, erro 503 e contador 1/2 com flag e ausente sem flag. Fase 3 física confirmou painel, toque, digitação, erro sem modelo e tela cheia por toque duplo nativo. Voz real não validada. Reboot via ADB validou inicialização automática do servidor; Chrome continua manual. Operador relatou recarga sem cabo com painel e contador 2, sem telemetria. Evidências e limites em [Fase 3](docs/architecture.md#fase-3).
 
 ## Documentação
 

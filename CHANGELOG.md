@@ -15,7 +15,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ### Changed
 - Teste de despertar aguarda o fim da piscada natural antes de validar abertura dos olhos e confirma estado adormecido.
 - Documentação Android atualizada com instalações manuais confirmadas, falhas ADB de causa desconhecida, cópia privada verificada e limites de validação.
-- Documentada evidência medida da Fase 3 em [arquitetura](docs/architecture.md#fase-3), com limites, estados confirmados e validações ainda em andamento.
+- Documentada evidência medida da Fase 3 em [arquitetura](docs/architecture.md#fase-3), com reboot automático confirmado e teste de recarga sem cabo relatado pelo usuário; autonomia e repouso ainda pendentes.
 
 ## [0.3.0] - 2026-12-25
 
