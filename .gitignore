@@ -1,16 +1,44 @@
+# Local secrets and credentials
 .env
 .env.*
 !.env.example
 *.pem
 *.key
-*.log
-*.sqlite*
+*.p12
+*.pfx
+*.crt
+*.token
+credentials.json
+secrets.json
+
+# Personal data and device identifiers
 dados/
+data/
+private/
+identificadores/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.csv
+*.vcf
+
+# Audio, captures, and generated personal media
 gravacoes/
+audio/
+recordings/
 capturas/
-modelos/
+screenshots/
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.webm
+*.opus
+
+# Logs, caches, and local runtime files
+*.log
 node_modules/
 .DS_Store
-
 __pycache__/
 *.pyc
