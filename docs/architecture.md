@@ -37,7 +37,7 @@ A validação física do monitoramento e as medições anteriores de 26/12/2026 
 
 ### Prévia física isolada posterior — 26/12/2026
 
-Foi autorizada e executada uma prévia offline isolada em `~/sagi-1be6b55-preview`, servida pelo runner independente na porta 8767. O runner usou `HOME=root`, Python offline e banco de teste em `.local/share/sagi/estado.sqlite3` dentro da pasta da prévia; o log permaneceu privado. A transferência via `/tmp/sagi-preview-validate.py` terminou com `Preview callback: started`. Não houve edição, instalação ou alteração de boot em `~/sagi-90-sagi`, na cópia real `~/sagi-98bfc22` nem no banco real. Não era deploy padrão diário. A porta 8765 não foi alterada nem confirmada ativa; não foi enviado comando para encerrar ou investigar o serviço antigo.
+Foi autorizada e executada uma prévia offline isolada em `~/sagi-1be6b55-preview`, servida pelo runner independente na porta 8767. O runner definiu `HOME` como o caminho da pasta privada da prévia, sem privilégios root, e executou Python offline com banco de teste em `.local/share/sagi/estado.sqlite3` dentro dessa pasta; o log permaneceu privado. A transferência via `/tmp/sagi-preview-validate.py` terminou com `Preview callback: started`. Não houve edição do inicializador `~/.termux/boot/90-sagi`, da cópia real `~/sagi-98bfc22` nem do banco real. Não era deploy padrão diário. A porta 8765 não foi alterada nem confirmada ativa; não foi enviado comando para encerrar ou investigar o serviço antigo.
 
 Hashes SHA-256 das fontes transferidas: `sagi.py` `49295510507f043faa80938cb731d85d1fce29222c825af67ec25e6a3a31fc8e`; `index.html` `4dc15f40b1bef21099125beb2da65ab8b8b27d066888a4ec4f1020b77fb0659b`; ZIP determinístico `dd940df6bed3d4483e3d885a281f2aa9fd4f8885cc2788c2ee3ce3aab1ffd8bd`.
 
