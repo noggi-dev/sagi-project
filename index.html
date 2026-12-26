@@ -50,6 +50,17 @@ h2{margin-top:0}
 #question{display:block;width:100%;padding:8px 0 2px;font:18px system-ui;color:white;outline:none;background:transparent;border:0;user-select:text;-webkit-user-select:text}
 #caption{max-height:42%;overflow:auto;font-size:clamp(15px,1.8vw,19px);max-width:min(92%,660px);overflow-wrap:anywhere}
 #caption.long{pointer-events:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+
+#lab:has(#metrics:not([hidden])){bottom:clamp(128px,25vmin,220px);padding-bottom:20px}
+#metricsState,#historyState{margin-bottom:12px}
+#metrics{margin:24px 0;border-top:1px solid #2e3049;padding-top:12px}
+#metrics dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+#metrics dl>div{min-width:0;overflow-wrap:anywhere}#metrics dd{font-size:clamp(18px,3vw,27px)}
+#metrics .stat{font-size:14px;padding:10px 0}#metrics details{border-top:1px solid #2e3049;padding:8px 0;color:#bebbd6}
+#metrics summary{color:#45fbe2;cursor:pointer;min-height:44px;padding:12px 0;touch-action:manipulation}
+#metrics ul{margin:8px 0;padding-left:20px;font:13px/1.6 monospace;overflow-wrap:anywhere}
+@media(max-width:480px){#metrics dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:350px){#metrics dl{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -59,19 +70,34 @@ h2{margin-top:0}
 <main>
 <header><div>Sagi / M8_4G</div><time id="clock"></time></header>
 <h1>Homelab<b>↗</b></h1>
-<p>Prévia local · Android 13 · 2 GB de RAM · 32 GB de armazenamento total</p>
+<p>Painel local · Android 13 · 2 GB de RAM · 32 GB de armazenamento total</p>
 <dl>
 <div><dt>Sessão aberta</dt><dd id="uptime">00:00:00</dd></div>
 <div><dt>Animação</dt><dd id="rate">—</dd></div>
 <div><dt>Tela da página</dt><dd id="resolution">—</dd></div>
 </dl>
+<section id="metrics" hidden>
+<h2>Servidor local</h2>
+<p id="metricsState" role="status">Carregando…</p>
+<dl>
+<div><dt>Tempo ativo do servidor</dt><dd id="serverUptime">—</dd></div>
+<div><dt>CPU Python acumulada</dt><dd id="serverCpu">—</dd></div>
+<div><dt>RAM Python</dt><dd id="serverRss">—</dd></div>
+</dl>
+<div class="stat">Bateria<span class="tag" id="battery">—</span></div>
+<div class="stat">Temperatura<span class="tag" id="temperature">—</span></div>
+<details id="metricsDetails">
+<summary id="metricsSummary">Histórico de serviço</summary>
+<p id="historyState">Carregando…</p><ul id="history"></ul>
+</details>
+</section>
 <h2>Serviços</h2>
 <div class="stat">Avatar da Sagi<span class="tag active">Em execução</span></div>
 <div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
 <div class="stat">Servidor da Sagi<span class="tag" id="server">Não conectado</span></div>
 <div class="stat">Provedor escolhido<span class="tag" id="provider">Demonstração offline</span></div>
 <div class="stat">Notebook<span class="tag">Não pareado</span></div>
-<p>Os indicadores medem apenas esta página. Deslize para a esquerda na tela principal para digitar. Os dados do tablet foram informados manualmente.</p>
+<p>Deslize para a esquerda na tela principal para digitar. A memória e o armazenamento do cabeçalho são capacidades nominais.</p>
 </main>
 </section>
 <div id="sprite" tabindex="0" role="button" aria-label="Sagi. Toque para interagir. Deslize para cima ou pressione H para abrir o homelab. Segure para ativar os comandos de voz.">
@@ -152,6 +178,102 @@ function reply(text,ms=2300){
  talking=now()+Math.min(1750,text.length*55);joy=now()+1000;notice(text,ms);
 }
 const pad=n=>('0'+n).slice(-2);
+let metricsTimer = null;
+let metricsController = null;
+let metricsRequest = 0;
+let latestSamples = [];
+const metricText = (id, value) => $(id).textContent = value;
+const duration = value => {
+ if (!Number.isFinite(value) || value < 0) return 'Indisponível';
+ const n = Math.floor(value);
+ return [Math.floor(n / 3600), pad(Math.floor(n / 60) % 60), pad(n % 60)]
+  .map((v, i) => !i && v < 10 ? '0' + v : v).join(':');
+};
+function sampleTime(at) { return new Date(at * 1000).toLocaleString('pt-BR') }
+function batteryStatus(status) {
+ return ({charging:'carregando',discharging:'descarregando',full:'carga completa',not_charging:'não está carregando'})[status] || 'estado desconhecido';
+}
+function clearMetrics() {
+ for (const id of ['serverUptime','serverCpu','serverRss','battery','temperature']) metricText(id, '—');
+ $('history').textContent = '';
+ latestSamples = [];
+ metricText('historyState', 'Histórico indisponível.');
+}
+function renderHistory() {
+ const list = $('history');
+ list.textContent = '';
+ if (!latestSamples.length) return;
+ metricText('historyState', latestSamples.length > 12
+  ? '12 amostras mais recentes de ' + latestSamples.length + '; intervalos sem dados não confirmam atividade.'
+  : 'Amostras a cada 5 minutos enquanto o Android permitir.');
+ if (!$('metricsDetails').open) return;
+ for (const row of latestSamples.slice(0, 12)) {
+  const item = document.createElement('li');
+  const battery = Number.isFinite(row.battery_pct)
+   ? row.battery_pct + '% · ' + batteryStatus(row.status)
+   : 'indisponível · ' + batteryStatus(row.status);
+  item.textContent = sampleTime(row.at) + ' · início ' + row.start + ' · ' + battery +
+   ' · temp. ' + (Number.isFinite(row.temp_c) ? row.temp_c.toFixed(1).replace('.',',') + ' °C' : 'indisponível');
+  list.appendChild(item);
+ }
+}
+function stopMetrics() {
+ clearInterval(metricsTimer);
+ metricsTimer = null;
+ metricsRequest++;
+ if (metricsController) metricsController.abort();
+ metricsController = null;
+}
+async function loadMetrics() {
+ if (!monitoring || !lab || document.hidden || metricsController) return;
+ const request = ++metricsRequest;
+ const controller = new AbortController();
+ metricsController = controller;
+ metricText('metricsState', 'Carregando…');
+ const timeout = setTimeout(() => controller.abort(), 8000);
+ try {
+  const response = await fetch('/metrics', {headers:{'X-Sagi':'1'},signal:controller.signal});
+  if (request !== metricsRequest || !lab || document.hidden) return;
+  if (!response.ok) throw Error('Servidor indisponível');
+  const data = await response.json();
+  if (request !== metricsRequest || !lab || document.hidden) return;
+  latestSamples = Array.isArray(data.samples) ? data.samples.slice(0, 288) : [];
+  const latest = latestSamples[0];
+  metricText('metricsState', latest ? 'Última coleta: ' + sampleTime(latest.at) : 'Servidor disponível.');
+  $('server').textContent = serverLabel;
+  $('server').className = 'tag active';
+  metricText('serverUptime', duration(data.uptime_s));
+  metricText('serverCpu', Number.isFinite(data.cpu_s) ? data.cpu_s.toFixed(1).replace('.',',') + ' s' : 'Indisponível');
+  metricText('serverRss', Number.isFinite(data.rss_kib) ? (data.rss_kib / 1024).toFixed(1).replace('.',',') + ' MiB' : 'Indisponível');
+  metricText('battery', latest
+   ? (Number.isFinite(latest.battery_pct) ? latest.battery_pct + '%' : 'Indisponível') +
+    ' · ' + batteryStatus(latest.status)
+   : 'Indisponível · sem amostra');
+  metricText('temperature', latest && Number.isFinite(latest.temp_c)
+   ? latest.temp_c.toFixed(1).replace('.',',') + ' °C' : 'Indisponível');
+  if (!data.history_ok) latestSamples = [];
+  if (!latestSamples.length) metricText('historyState', data.history_ok ? 'Histórico vazio.' : 'Histórico indisponível.');
+  renderHistory();
+ } catch (error) {
+  if (request === metricsRequest) {
+   clearMetrics();
+   metricText('metricsState', 'Servidor indisponível.');
+   $('server').textContent = 'Indisponível';
+   $('server').className = 'tag';
+  }
+ } finally {
+  clearTimeout(timeout);
+  if (request === metricsRequest) metricsController = null;
+ }
+}
+function startMetrics() {
+ if (!monitoring || document.hidden) return;
+ $('metrics').hidden = false;
+ stopMetrics();
+ loadMetrics();
+ metricsTimer = setInterval(loadMetrics, 30000);
+}
+$('metricsDetails').addEventListener('toggle', renderHistory);
 function report(){
  if(!lab)return;
  const date=new Date(),seconds=Math.floor((now()-boot)/1000);
@@ -167,7 +289,7 @@ function scene(open){
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
- if(open){$('lab').scrollTop=0;report()}
+ if(open){$('lab').scrollTop=0;report();startMetrics()}else stopMetrics()
  gazeExpiry=0;tx=0;ty=0;
  reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100);
 }
@@ -221,6 +343,7 @@ function animate(t){
  attr('fang','opacity',mouth>.35?1:0);
  attr('tongue','opacity',mouth>.39?1:0);
 }
+const monitoring=false; // SAGI_METRICS
 const backend=''; // SAGI_PROVIDER
 let busy=false;
 function hideEntry(){
@@ -242,6 +365,7 @@ $('entry').addEventListener('submit',e=>{
 if(backend){
  $('provider').textContent=backend;$('server').textContent='Página servida localmente';
 }
+const serverLabel=$('server').textContent;
 async function ask(text){
  if(busy)return;
  busy=true;
@@ -349,11 +473,11 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
  if(e.key.toLowerCase()==='h'){cancelVoice();scene(!lab)}
  if(e.key.toLowerCase()==='v')listen();
- if(e.key==='Enter'||e.key===' '){e.preventDefault();tap()}
+ if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){clearTimeout(holdTimer);press=null;cancelVoice();notice('',1)}
- else{frames=0;sample=now()}
+ if(document.hidden){stopMetrics();clearTimeout(holdTimer);press=null;cancelVoice();notice('',1)}
+ else{frames=0;sample=now();if(lab)startMetrics()}
 });
 setInterval(report,1000);
 requestAnimationFrame(animate);

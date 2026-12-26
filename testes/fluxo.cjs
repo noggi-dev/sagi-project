@@ -6,9 +6,12 @@ const nodes={},events={}, timers=new Map();
 let frame,id=0, t=1200, active=false, started=0;
 function el(name){
  const data={};
- return {data,hidden:name==="entry",focus(){},blur(){},style:{},classList:{toggle(key,b){data[key]=b}},
+ return {data,children:[],open:false,
+ get textContent(){return data.text||''},
+ set textContent(v){data.text=String(v);this.children=[]},
+ hidden:name==="entry",focus(){},blur(){},style:{},classList:{toggle(key,b){data[key]=b}},
  setAttribute(k,v){data[k]=String(v)},addEventListener(k,f){events[k]=f},
- appendChild(){},setPointerCapture(){},contains(o){return o===this},
+ appendChild(child){this.children.push(child)},setPointerCapture(){},contains(o){return o===this},
  getBoundingClientRect(){return {width:700,height:700,top:0,left:0}}};
 }
 for(const [,key] of html.matchAll(/ id="([^"]+)"/g)){
@@ -25,7 +28,7 @@ function step(ms){
  frame(t);
 }
 const ctx={window:{SpeechRecognition:Speech},document,performance:{now:()=>t},innerWidth:800,innerHeight:1280,
- matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,setInterval(){},
+ matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,setInterval(){},clearInterval(){},AbortController,
  setTimeout(fn,dt){timers.set(++id,{fn,until:t+dt});return id},clearTimeout:key=>timers.delete(key)};
 vm.runInNewContext(src,ctx);
 const lab=()=>!!document.body.data.lab;
@@ -77,4 +80,43 @@ setImmediate(()=>{
  assert.equal(nodes.caption.textContent,'Quatro!');
  assert.equal(nodes.entry.hidden,true);
  console.log('OK · texto digitado, envio ao servidor e resposta na legenda');
+ metricFlow().catch(error=>{console.error(error);process.exitCode=1});
 });
+
+async function metricFlow(){
+ const pending=[];
+ document.body=el();
+ const label='Página servida localmente · inicializações: 2';
+ const local=src.replace('monitoring=false','monitoring=true')
+  .replace("const backend='';","const backend='Local · sem modelo';")
+  .replace('Página servida localmente',label);
+ vm.runInNewContext(local,{...ctx,fetch:(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}))});
+ assert.equal(pending.length,0);
+ events.keydown({key:'h'});
+ assert.equal(pending.length,1);
+ assert.equal(pending[0].url,'/metrics');
+ const sample={at:1700000000,start:2,uptime_s:90,cpu_s:3,rss_kib:2048,battery_pct:59,temp_c:31,status:'charging'};
+ const success={ok:true,json:async()=>({...sample,history_ok:true,samples:Array(14).fill(sample)})};
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ pending[0].resolve(success);await flush();
+ assert.match(nodes.battery.textContent,/59%.*carregando/);
+ assert.equal(nodes.server.textContent,label);
+ assert.equal(nodes.history.children.length,0);
+ events.keydown({key:'Enter',target:nodes.metricsSummary,preventDefault(){assert.fail('Enter deve abrir o histórico')}});
+ assert(lab());
+ nodes.metricsDetails.open=true;events.toggle();
+ assert.equal(nodes.history.children.length,12);
+ assert.match(nodes.history.children[0].textContent,/59%/);
+ const visibility=hidden=>{document.hidden=hidden;events.visibilitychange()};
+ visibility(true);visibility(false);
+ pending[1].resolve({ok:false});await flush();
+ assert.equal(nodes.history.children.length,0);
+ assert.equal(nodes.server.textContent,'Indisponível');
+ visibility(true);visibility(false);
+ pending[2].resolve(success);await flush();
+ assert.equal(nodes.server.textContent,label);
+ visibility(true);visibility(false);
+ events.keydown({key:'Escape'});
+ assert(pending[3].options.signal.aborted);
+ console.log('OK · métricas, histórico, teclado, falha, recuperação e cancelamento');
+}
