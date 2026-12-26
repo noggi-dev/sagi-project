@@ -62,6 +62,13 @@ h2{margin-top:0}
 #metrics ul{margin:8px 0;padding-left:20px;font:13px/1.6 monospace;overflow-wrap:anywhere}
 @media(max-width:480px){#metrics dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:350px){#metrics dl{grid-template-columns:1fr}}
+#settings{margin:24px 0;border-top:1px solid #2e3049;padding-top:12px;min-width:0}
+#settingsForm{display:grid;gap:12px;min-width:0}#settingsForm label{display:grid;gap:6px;color:#bebbd6;font-size:14px}
+#settingsForm select,#settingsForm input,#settingsForm button{min-width:0;width:100%;min-height:44px;padding:9px 12px;border:1px solid #4d496e;border-radius:10px;background:#09091e;color:#f5f5fc;font:inherit;overflow-wrap:anywhere}
+#settingsForm input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:#45fbe2}
+#settingsForm .confirm{display:flex;align-items:center;gap:10px}#settingsForm :focus-visible{outline:2px solid #45fbe2;outline-offset:2px}
+#settingsForm button{background:#211557;border-color:#45fbe2;color:#45fbe2;font-weight:700;cursor:pointer}
+#settingsForm button:disabled{opacity:.55;cursor:wait}#settingsStatus{font-size:14px;margin:4px 0;overflow-wrap:anywhere}
 </style>
 </head>
 <body data-sleep-seconds="120">
@@ -97,6 +104,23 @@ h2{margin-top:0}
 <div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
 <div class="stat">Servidor da Sagi<span class="tag" id="server">Não conectado</span></div>
 <div class="stat">Provedor escolhido<span class="tag" id="provider">Demonstração offline</span></div>
+<section id="settings" hidden aria-labelledby="settingsTitle">
+<h2 id="settingsTitle">Modelo de conversa</h2>
+<p id="settingsActive">Provedor ativo ainda não confirmado.</p>
+<form id="settingsForm">
+<label for="settingsMode">Modo</label>
+<select id="settingsMode"><option value="offline">Offline</option><option value="nvidia">NVIDIA</option></select>
+<p>Sugestões locais; confirme acesso e gratuidade no catálogo da sua conta.</p>
+<label for="settingsModel">Modelo sugerido</label>
+<select id="settingsModel"><option value="">Carregando modelos…</option></select>
+<label id="customModelLabel" for="settingsCustom" hidden>ID NVIDIA</label><input id="settingsCustom" type="text" autocomplete="off" maxlength="128" placeholder="nvidia/ID" hidden>
+<label class="confirm" for="trialConfirmed"><input id="trialConfirmed" type="checkbox">Confirmei que este modelo está disponível sem cobrança na minha conta</label>
+<p id="settingsKey">Estado da chave NVIDIA desconhecido.</p>
+<button id="settingsApply" type="submit">Aplicar escolha</button>
+<p id="settingsStatus" role="status" aria-live="polite"></p>
+<button id="settingsTalk" type="button">Conversar com a Sagi</button>
+</form>
+</section>
 <div class="stat">Notebook<span class="tag">Não pareado</span></div>
 <p>Deslize para a esquerda na tela principal para digitar. A memória e o armazenamento do cabeçalho são capacidades nominais.</p>
 </main>
@@ -304,12 +328,86 @@ function report(){
  $('voiceStatus').textContent=!Voice?'Sem suporte':listener?'Ouvindo':voiceOK?'Sob demanda':'Inativa';
  $('voiceStatus').className='tag'+(listener?' active':'');
 }
+function stopSettings(){settingsSerial++;if(settingsRequest)settingsRequest.abort();settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=false}
+function updateSettingsModel(){
+ const custom=$('settingsModel').value==='custom';$('customModelLabel').hidden=!custom;$('settingsCustom').hidden=!custom;
+ $('settingsCustom').required=custom;
+}
+function renderSettingsModels(models){
+ const select=$('settingsModel');select.textContent='';
+ for(const item of models){const option=document.createElement('option');option.value=item.id;option.textContent=item.name;select.appendChild(option)}
+ const custom=document.createElement('option');custom.value='custom';custom.textContent='Outro ID NVIDIA';select.appendChild(custom);
+}
+function settingsChanged(){ $('trialConfirmed').checked=false;updateSettingsModel();$('settingsApply').disabled=settingsBusy||$('settingsMode').value==='other' }
+function setSettingsStatus(message){$('settingsStatus').textContent=message}
+async function loadSettings(){
+ if(!settingsEnabled||!lab||document.hidden||settingsRequest||settingsBusy)return;
+ $('settings').hidden=false;setSettingsStatus('Carregando configuração…');
+ const serial=++settingsSerial,controller=new AbortController();settingsRequest=controller;
+ const timeout=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch('/settings',{headers:{'X-Sagi':'1'},signal:controller.signal});
+  if(serial!==settingsSerial||!lab||document.hidden)return;
+  if(!response.ok){if(response.status===403)setSettingsStatus('Sessão reiniciada. Recarregue a página; nenhuma escolha foi enviada.');else setSettingsStatus('Configuração indisponível. Arquivo offline não altera o servidor.');return}
+  const data=await response.json();if(serial!==settingsSerial||!lab||document.hidden)return;
+  renderSettingsModels(Array.isArray(data.nvidia&&data.nvidia.models)?data.nvidia.models:[]);
+  $('settingsActive').textContent='Ativo confirmado: '+data.label;
+  $('provider').textContent=data.label;
+  activeBackend=data.label;
+  $('settingsKey').textContent=data.nvidia&&data.nvidia.key_configured?'Chave NVIDIA configurada no servidor; segredo não exibido.':'Chave NVIDIA ausente no servidor. Configure-a privadamente e reinicie o servidor.';
+  const isNvidia=data.mode==='nvidia'&&typeof data.model==='string'&&data.model.startsWith('nvidia/');
+  $('settingsMode').textContent='';
+  for(const [value,label] of [['offline','Offline'],['nvidia','NVIDIA']]){const option=document.createElement('option');option.value=value;option.textContent=label;$('settingsMode').appendChild(option)}
+  $('settingsMode').value=isNvidia?'nvidia':'offline';
+  if(isNvidia){$('settingsModel').value=(data.nvidia.models||[]).some(item=>item.id===data.model)?data.model:'custom';$('settingsCustom').value=$('settingsModel').value==='custom'?data.model:''}
+  else{$('settingsModel').value=data.nvidia.models?.[0]?.id||'custom';$('settingsCustom').value=''}
+  if(backend&&!['','Offline · sem modelo'].includes(backend)&&data.mode!=='offline'&&data.mode!=='nvidia'){
+   const other=document.createElement('option');other.value='other';other.textContent='Configuração inicial · '+data.label;other.disabled=true;$('settingsMode').appendChild(other);$('settingsMode').value='other';$('settingsApply').disabled=true;
+  }else{$('settingsApply').disabled=false}
+  updateSettingsModel();$('trialConfirmed').checked=false;
+  setSettingsStatus(data.mode==='offline'?'Modo offline. Nenhuma pergunta enviada.':'Modelo ativo confirmado pelo servidor.');
+ }catch(error){if(serial===settingsSerial)setSettingsStatus(controller.signal.aborted?'Tempo esgotado ou configuração cancelada. Reabra o painel para consultar; escolha não reenviada.':'Sem conexão com o servidor. Reabra o painel para consultar; escolha não reenviada.')}
+ finally{clearTimeout(timeout);if(serial===settingsSerial)settingsRequest=null}
+}
+$('settingsMode').addEventListener('change',settingsChanged);
+$('settingsModel').addEventListener('change',settingsChanged);
+$('settingsCustom').addEventListener('input',()=>{$('trialConfirmed').checked=false});
+$('settingsForm').addEventListener('submit',async event=>{
+ event.preventDefault();if(!settingsEnabled||settingsBusy)return;
+ if(busy){setSettingsStatus('Aguarde a conversa terminar antes de trocar o modelo.');return}
+ const mode=$('settingsMode').value,model=$('settingsModel').value==='custom'?$('settingsCustom').value.trim():$('settingsModel').value;
+ if(!['offline','nvidia'].includes(mode)){setSettingsStatus('Escolha Offline ou NVIDIA para aplicar.');return}
+ if(mode==='nvidia'&&!/^nvidia\/[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(model)){setSettingsStatus('Informe ID NVIDIA válido no formato nvidia/ID.');return}
+ if(mode==='nvidia'&&!$('trialConfirmed').checked){setSettingsStatus('Confirme acesso sem cobrança para este modelo antes de aplicar.');return}
+ stopSettings();settingsBusy=true;$('settingsApply').disabled=true;setSettingsStatus('Aplicando escolha…');
+ const body=mode==='offline'?{mode:'offline'}:{mode:'nvidia',model,trial_confirmed:true};
+ const controller=new AbortController();settingsRequest=controller;const serial=++settingsSerial;
+ const timeout=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch('/settings',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify(body),signal:controller.signal});
+  if(serial!==settingsSerial||!lab||document.hidden)return;
+  const data=await response.json();
+  if(response.status===409){settingsBusy=false;settingsRequest=null;$('settingsApply').disabled=false;setSettingsStatus((data.error||'Provedor alterado ou conversa ocupada.')+' Atualizando estado; não reenvia escolha nem pergunta.');loadSettings();return}
+  if(response.status===403){setSettingsStatus('Sessão reiniciada. Recarregue a página; nenhuma escolha foi reenviada.');return}
+  if(!response.ok){setSettingsStatus(response.status===503?(data.error||'Chave privada ausente ou inválida. Configure-a no servidor e reinicie.'):'Escolha não aplicada: '+(data.error||'erro do servidor'));return}
+  activeBackend=data.label;
+  $('settingsActive').textContent='Ativo confirmado: '+data.label;$('provider').textContent=data.label;
+  setSettingsStatus(data.mode==='offline'?'Modo offline aplicado. Nenhuma pergunta enviada.':'Modelo selecionado. A conexão NVIDIA ainda não foi testada; envie uma pergunta.');
+  $('trialConfirmed').checked=false;
+ }catch(error){if(serial===settingsSerial)setSettingsStatus(controller.signal.aborted?'Tempo esgotado ou painel fechado. Reabra para consultar estado; escolha pode ter sido aplicada, não reenvie sem consultar.':'Sem conexão. Reabra para consultar estado; escolha pode ter sido aplicada, não reenvie sem consultar.')}
+ finally{clearTimeout(timeout);if(serial===settingsSerial){settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=false}}
+});
+$('settingsTalk').addEventListener('click',()=>{if(settingsBusy||busy)return;scene(false);typeHere()});
+window.addEventListener&&window.addEventListener('focus',()=>{if(lab&&!$('settings').contains(document.activeElement))loadSettings()});
+$('settings').addEventListener('pointerdown',event=>event.stopPropagation());
+$('settings').addEventListener('pointerup',event=>event.stopPropagation());
+$('settings').addEventListener('keydown',event=>event.stopPropagation());
 function scene(open){
  lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
- if(open){$('lab').scrollTop=0;report();startMetrics()}else stopMetrics()
+ if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings()}else{stopMetrics();stopSettings()}
  gazeExpiry=0;tx=0;ty=0;
  reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100);
 }
@@ -374,6 +472,10 @@ function animate(t){
 }
 const monitoring=false; // SAGI_METRICS
 const backend=''; // SAGI_PROVIDER
+const settingsEnabled=false; // SAGI_SETTINGS
+if(!settingsEnabled){$('settings').hidden=false;$('settingsForm').hidden=true;$('settingsActive').textContent='Arquivo offline: abra esta página pelo servidor local para ver e alterar o modelo.'}
+let activeBackend=backend;
+let settingsRequest=null, settingsSerial=0, settingsBusy=false;
 let busy=false;
 function hideEntry(){
  $('entry').hidden=true;$('question').blur();resetSleep();
@@ -383,7 +485,7 @@ function typeHere(){
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  cancelVoice();notice('',1);
  $('entry').hidden=false;
- $('route').textContent=backend?'Texto para '+backend:'Modo offline · comandos como “abrir painel”';
+ $('route').textContent=activeBackend?'Texto para '+activeBackend:'Modo offline · comandos como “abrir painel”';
  $('question').focus();
 }
 $('entry').addEventListener('submit',e=>{
@@ -397,16 +499,16 @@ if(backend){
 }
 const serverLabel=$('server').textContent;
 async function ask(text){
- if(busy)return;
+ if(busy||settingsBusy){if(settingsBusy)setSettingsStatus('Aguarde a aplicação da escolha terminar.');return;}
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  busy=true;const request=++requestId,controller=new AbortController();chatController=controller;
- const timeout=setTimeout(()=>controller.abort(),backend.includes('NVIDIA')?35000:135000);
- notice(backend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+backend,0,true);
+ const timeout=setTimeout(()=>controller.abort(),activeBackend.includes('NVIDIA')?35000:135000);
+ notice(activeBackend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+activeBackend,0,true);
  try{
-  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1'},body:JSON.stringify({text}),signal:controller.signal});
+  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify({text}),signal:controller.signal});
   const a=await r.json();
   if(request!==requestId)return;
-  if(!r.ok){if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail+' A Sagi segue aqui; tente depois.',8000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
+  if(!r.ok){if(r.status===409){notice((a.error||'O provedor mudou em outra aba.')+' Reabra o painel para consultar; pergunta não reenviada.',8000);if(lab)loadSettings()}else if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail+' A Sagi segue aqui; tente depois.',8000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
   setAvatarEvent('response');
   reply(a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
   caption.className='on long';caption.scrollTop=0;
@@ -422,7 +524,7 @@ function command(phrase){
  else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
  else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
- else if(backend)ask(phrase);
+ else if(activeBackend)ask(phrase);
  else notice('Ouvi “'+phrase.slice(0,65)+'”. Tente “abrir painel” ou “voltar”.',4000);
 }
 function cancelVoice(){
@@ -437,7 +539,7 @@ function listen(){
  if(!Voice){resetSleep();notice('Voz indisponível neste navegador.\nDeslize para cima para abrir o painel.',4000);return}
  if(!voiceOK&&now()>=pending){
   pending=now()+12000;resetSleep();
-  notice((backend?'Texto para '+backend+'. ':'')+'O navegador pode enviar áudio a um servidor para reconhecer sua voz.\nSe concordar, segure de novo em até 12 segundos.',12000);return;
+  notice((activeBackend?'Texto para '+activeBackend+'. ':'')+'O navegador pode enviar áudio a um servidor para reconhecer sua voz.\nSe concordar, segure de novo em até 12 segundos.',12000);return;
  }
  voiceOK=true;
  let r;
@@ -447,7 +549,7 @@ function listen(){
  };
  try{
   r=new Voice();listener=r;$('micIndicator').hidden=false;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
-  r.onstart=()=>{if(listener===r){$('micIndicator').hidden=false;notice('Ouvindo… '+(backend?' · '+backend:''),0,true);report()}};
+  r.onstart=()=>{if(listener===r){$('micIndicator').hidden=false;notice('Ouvindo… '+(activeBackend?' · '+activeBackend:''),0,true);report()}};
   r.onresult=e=>{
    if(listener!==r)return;
    const text=e.results[0][0].transcript;
@@ -514,7 +616,7 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopMetrics();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ if(document.hidden){stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
  else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab)startMetrics();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};

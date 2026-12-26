@@ -5,13 +5,13 @@ const src=html.split('<script>')[1].split('</script>')[0];
 const nodes={},events={}, timers=new Map();
 let frame,id=0, t=1200, active=false, started=0, hiddenCancels=0, motionChange;
 function el(name){
- const data={};
- return {data,children:[],open:false,
+ const data={}, own={};
+ return {data,children:[],open:false,value:'',checked:false,
  dataset:{},getAttribute(k){return data[k]??null},
  get textContent(){return data.text||''},
  set textContent(v){data.text=String(v);this.children=[]},
  hidden:name==="entry",focus(){},blur(){},style:{},classList:{toggle(key,b){data[key]=b}},
- setAttribute(k,v){data[k]=String(v)},addEventListener(k,f){events[k]=f},
+ setAttribute(k,v){data[k]=String(v)},addEventListener(k,f){own[k]=f;events[k]=f},dispatch(k,e={}){return own[k]?.(e)},
  appendChild(child){this.children.push(child)},setPointerCapture(){},contains(o){return o===this},
  getBoundingClientRect(){return {width:700,height:700,top:0,left:0}}};
 }
@@ -68,7 +68,7 @@ tapSleep.fn();assert(ctx.testAvatar.sleeping(),'timer de 120 s deve adormecer');
 touch(700);assert(!active);assert.match(nodes.caption.textContent,/servidor/);
 touch(700);assert(active);assert.equal(active.lang,'pt-BR');
 speak('Sagi, abre o home lab');assert(!active);assert(lab());
-touch(700);speak('Sagi, volta!');assert(!lab());
+touch(700);speak('Sagi, volta!');assert(!active);assert(!lab());
 touch(700);speak('Abra o painel');assert(lab());
 touch(700);speak('Fecha o homelab');assert(!lab());
 touch(700);speak('Abra os meus arquivos');assert(!lab());assert.match(nodes.caption.textContent,/Tente/);
@@ -108,7 +108,7 @@ setImmediate(()=>{
  const responseSleep=timers.get(net.testAvatar.sleepTimer());assert(responseSleep,'fim da pergunta deve reagendar sono');assert.equal(responseSleep.until,t+120000);
  responseSleep.fn();assert(net.testAvatar.sleeping(),'timer após resposta deve adormecer');
  console.log('OK · texto digitado, envio ao servidor, resposta e timer de sono');
- metricFlow().then(providerFlow).catch(error=>{console.error(error);process.exitCode=1});
+ metricFlow().then(providerFlow).then(settingsFlow).catch(error=>{console.error(error);process.exitCode=1});
 });
 
 async function metricFlow(){
@@ -174,4 +174,51 @@ async function providerFlow(){
  assert.equal(pending[2].options.signal.aborted,true);
  assert.match(nodes.caption.textContent,/pode ainda processá-lo/);
  console.log('OK · NVIDIA, comandos locais, desconexão, sessão 403 e cancelamento');
+}
+
+async function settingsFlow(){
+ const pending=[],flush=()=>new Promise(resolve=>setImmediate(resolve));
+ document.body=el();
+ const appSrc=src.replace("const settingsEnabled=false; // SAGI_SETTINGS","const settingsEnabled=true;")+"\nglobalThis.testSettings={active:()=>activeBackend,command};";
+ const appCtx={...ctx,fetch:(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}))};
+ vm.runInNewContext(appSrc,appCtx);
+ events.keydown({key:'h'});
+ assert.equal(pending.length,1,'abrir painel deve carregar settings uma vez');
+ assert.equal(pending[0].url,'/settings');
+ assert.equal(pending[0].options.headers['X-Sagi'],'1');
+ pending[0].resolve({ok:true,json:async()=>({mode:'offline',model:null,label:'Offline · sem modelo',nvidia:{key_configured:false,models:[{id:'nvidia/nemotron-3.5-lightning-30b-a3b',name:'Lightning'}]}})});await flush();
+ assert.match(nodes.provider.textContent,/Offline/);
+ assert.match(nodes.settingsKey.textContent,/ausente/);
+ assert.equal(nodes.settingsModel.value,'nvidia/nemotron-3.5-lightning-30b-a3b','offline GET deve preparar primeiro modelo válido');
+ assert.equal(nodes.settingsModel.children[0].value,'nvidia/nemotron-3.5-lightning-30b-a3b','opções devem vir do GET');
+ const keyEvent={key:'h',stopPropagation(){this.stopped=true}};nodes.settings.dispatch('keydown',keyEvent);assert(keyEvent.stopped,'teclado do formulário deve parar propagação antes dos atalhos globais');
+ nodes.settingsMode.value='nvidia';nodes.settingsMode.dispatch('change');
+ assert.equal(nodes.trialConfirmed.checked,false,'trocar modo deve limpar confirmação');
+ nodes.settingsModel.value='nvidia/nemotron-3.5-lightning-30b-a3b';
+ nodes.trialConfirmed.checked=true;
+ nodes.settingsForm.dispatch('submit',{preventDefault(){}});
+ assert.equal(pending[1].url,'/settings');
+ assert.equal(pending[1].options.headers['X-Sagi-Provider'],'Offline · sem modelo');
+ assert.deepEqual(JSON.parse(pending[1].options.body),{mode:'nvidia',model:'nvidia/nemotron-3.5-lightning-30b-a3b',trial_confirmed:true});
+ pending[1].resolve({ok:false,status:503,json:async()=>({error:'Chave privada indisponível'})});await flush();
+ assert.equal(appCtx.testSettings.active(),'Offline · sem modelo','erro não troca provedor ativo');
+ assert.match(nodes.settingsStatus.textContent,/privada/);
+ nodes.settingsMode.value='nvidia';nodes.settingsMode.dispatch('change');
+ nodes.settingsModel.value='custom';nodes.settingsModel.dispatch('change');nodes.settingsCustom.value='nvidia/model:bad';nodes.trialConfirmed.checked=true;
+ nodes.settingsForm.dispatch('submit',{preventDefault(){}});
+ assert.equal(pending.length,2,'ID com dois-pontos deve ser recusado antes do POST');
+ assert.match(nodes.settingsStatus.textContent,/ID NVIDIA válido/);
+ nodes.settingsCustom.value='nvidia/custom-model';nodes.settingsCustom.dispatch('input',{});
+ assert.equal(nodes.trialConfirmed.checked,false,'editar ID deve limpar confirmação');
+ nodes.trialConfirmed.checked=true;nodes.settingsForm.dispatch('submit',{preventDefault(){}});
+ assert.deepEqual(JSON.parse(pending[2].options.body),{mode:'nvidia',model:'nvidia/custom-model',trial_confirmed:true});
+ pending[2].resolve({ok:true,status:200,json:async()=>({mode:'nvidia',model:'nvidia/custom-model',label:'NVIDIA · custom-model',nvidia:{key_configured:true,models:[]}})});await flush();
+ assert.equal(appCtx.testSettings.active(),'NVIDIA · custom-model');
+ appCtx.testSettings.command('pergunta pós-troca');
+ assert.equal(pending[3].url,'/chat');
+ assert.equal(pending[3].options.headers['X-Sagi-Provider'],'NVIDIA · custom-model');
+ pending[3].resolve({ok:true,json:async()=>({answer:'ok'})});await flush();
+ nodes.settingsMode.value='offline';nodes.settingsMode.dispatch('change');
+ assert.equal(nodes.trialConfirmed.checked,false);
+ console.log('OK · settings, modelo padrão, reset, ID estrito, troca confirmada e chat atualizado');
 }

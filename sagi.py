@@ -105,15 +105,19 @@ def codex(text):
         return done.stdout
 
 
+def validate_nvidia_model(model):
+    if (not isinstance(model, str) or len(model) > 128
+            or not re.fullmatch(r'nvidia/[A-Za-z0-9][A-Za-z0-9._-]{0,119}', model, re.ASCII)):
+        raise ValueError('Modelo NVIDIA inválido.')
+    return model
+
+
 class Provider:
     def __init__(self, mode, model=None, key=None):
         if mode not in ('ollama', 'openrouter', 'codex', 'offline', 'nvidia'):
             raise ValueError('Configuração não permitida.')
         if mode == 'nvidia':
-            model = NVIDIA_MODEL if model is None else model
-            if (not isinstance(model, str) or len(model) > 128
-                    or not re.fullmatch(r'nvidia/[A-Za-z0-9][A-Za-z0-9._-]{0,119}', model, re.ASCII)):
-                raise ValueError('Modelo NVIDIA inválido.')
+            model = validate_nvidia_model(NVIDIA_MODEL if model is None else model)
         else:
             model = MODELS[1] if model is None else model
             if model not in MODELS:
@@ -121,9 +125,10 @@ class Provider:
         if mode == 'nvidia':
             key = os.getenv('NVIDIA_API_KEY') if key is None else key
             if key is not None and (not isinstance(key, str) or not key
-                                    or any(ord(char) < 33 or ord(char) == 127 for char in key)):
+                                    or any(ord(char) < 33 or ord(char) > 126 for char in key)):
                 raise ValueError('Chave NVIDIA inválida.')
         self.mode, self.model, self.key = mode, model, key
+        self.trial_confirmed = os.getenv('NVIDIA_TRIAL_CONFIRMED') == '1'
         self.label = {'ollama': 'Ollama · '+model, 'openrouter': 'OpenRouter · gratuito',
                       'codex': 'Codex · confirmar no notebook', 'offline': 'Local · sem modelo',
                       'nvidia': 'NVIDIA · '+model}[mode]
@@ -145,7 +150,7 @@ class Provider:
                           {'Authorization': 'Bearer '+self.key})
             return result['choices'][0]['message']['content']
         if self.mode == 'nvidia':
-            if os.getenv('NVIDIA_TRIAL_CONFIRMED') != '1':
+            if not self.trial_confirmed:
                 raise Unavailable('Confirme disponibilidade e gratuidade da conta NVIDIA definindo NVIDIA_TRIAL_CONFIRMED=1.')
             if not self.key:
                 raise Unavailable('Chave NVIDIA ausente. Configure NVIDIA_API_KEY no ambiente local.')
@@ -213,6 +218,17 @@ def read_metrics(started):
     return uptime, cpu, rss, *battery
 
 
+NVIDIA_MODELS = ({'id': NVIDIA_MODEL, 'name': 'Lightning'},
+                 {'id': 'nvidia/nemotron-3-nano-30b-a3b', 'name': 'Nano 30B'},
+                 {'id': 'nvidia/nvidia-nemotron-nano-9b-v2', 'name': 'Nano 9B'})
+
+
+def settings_data(provider, key):
+    return {'mode': provider.mode, 'model': None if provider.mode == 'offline' else provider.model,
+            'label': provider.label,
+            'nvidia': {'key_configured': bool(key), 'models': list(NVIDIA_MODELS)}}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -239,6 +255,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') in self.server.hosts
 
     def do_GET(self):
+        if self.path == '/settings':
+            origin = self.headers.get('Origin')
+            if (not self.local() or self.headers.get('X-Sagi') != self.server.session
+                    or (origin is not None and origin != 'http://' + self.headers.get('Host', ''))):
+                return self.send_data(403, {'error': 'Acesso local recusado.'})
+            provider = self.server.provider
+            return self.send_data(200, settings_data(provider, self.server.private_key))
         if self.path == '/metrics' and self.server.startup_count is not None:
             origin = self.headers.get('Origin')
             if (not self.local() or self.headers.get('X-Sagi') != self.server.session
@@ -260,6 +283,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(200, self.server.page, 'text/html')
 
     def do_POST(self):
+        if self.path == '/settings':
+            if (not self.local() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
+                    or self.headers.get('X-Sagi') != self.server.session
+                    or self.headers.get_content_type() != 'application/json'):
+                return self.send_data(403, {'error': 'Reabra a página no servidor atual.'})
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 6000:
+                    raise ValueError()
+                body = json.loads(self.rfile.read(size))
+                if not isinstance(body, dict):
+                    raise ValueError()
+                if body == {'mode': 'offline'}:
+                    requested = Provider('offline')
+                elif (set(body) == {'mode', 'model', 'trial_confirmed'} and body.get('mode') == 'nvidia'
+                      and isinstance(body.get('model'), str) and body.get('trial_confirmed') is True):
+                    model = validate_nvidia_model(body['model'])
+                    if (not isinstance(self.server.private_key, str) or not self.server.private_key
+                            or any(ord(char) < 33 or ord(char) > 126 for char in self.server.private_key)):
+                        raise Unavailable('invalid private key')
+                    requested = Provider('nvidia', model, key=self.server.private_key)
+                    requested.trial_confirmed = True
+                else:
+                    raise ValueError()
+            except (ValueError, RecursionError):
+                return self.send_data(400, {'error': 'Escolha de provedor inválida.'})
+            except Unavailable:
+                return self.send_data(503, {'error': 'Chave NVIDIA ausente ou inválida. Configure-a no ambiente privado do servidor.'})
+            if not self.server.gate.acquire(False):
+                return self.send_data(409, {'error': 'Há uma pergunta em andamento.'})
+            try:
+                self.server.provider = requested
+                self.server.page = self.server.render_page(requested.label).encode()
+                return self.send_data(200, settings_data(requested, self.server.private_key))
+            finally:
+                self.server.gate.release()
         if (not self.local() or self.path != '/chat'
                 or self.headers.get('Origin') != 'http://'+self.headers['Host']
                 or self.headers.get('X-Sagi') != self.server.session
@@ -281,6 +340,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.gate.acquire(False):
             return self.send_data(409, {'error': 'Há uma pergunta em andamento.'})
         try:
+            expected = self.headers.get('X-Sagi-Provider')
+            if expected is not None and expected != self.server.provider.label:
+                return self.send_data(409, {'error': 'O modelo/provedor foi alterado em outra aba.'})
             answer = self.server.provider.reply(text)
             if not isinstance(answer, str) or not answer.strip():
                 raise Unavailable('O provedor não retornou texto.')
@@ -401,17 +463,23 @@ def server(provider, port=8765, estado_local=None):
         scheduled_sample(http)
     http.hosts = {f'{h}:{http.server_port}' for h in ('localhost', '127.0.0.1')}
     http.provider, http.gate = provider, threading.Lock()
+    http.private_key = provider.key if provider.mode == 'nvidia' else os.getenv('NVIDIA_API_KEY')
     http.session = secrets.token_hex(20)
-    http.page = template.replace("const backend=''; // SAGI_PROVIDER",
-                                 'const backend='+json.dumps(provider.label)+';').replace(
-                                     "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'")
-    if http.startup_count is not None:
-        http.page = http.page.replace('const monitoring=false; // SAGI_METRICS',
-                                      'const monitoring=true;')
-        http.page = http.page.replace("$('server').textContent='Página servida localmente';",
-                                      "$('server').textContent=" + json.dumps(
-                                          'Página servida localmente · inicializações: ' + str(http.startup_count), ensure_ascii=False) + ';')
-    http.page = http.page.encode()
+    def render_page(label):
+        page = template.replace("const backend=''; // SAGI_PROVIDER",
+                                'const backend='+json.dumps(label)+';').replace(
+                                    'const settingsEnabled=false; // SAGI_SETTINGS',
+                                    'const settingsEnabled=true;').replace(
+                                    "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'")
+        if http.startup_count is not None:
+            page = page.replace('const monitoring=false; // SAGI_METRICS',
+                                'const monitoring=true;')
+            page = page.replace("$('server').textContent='Página servida localmente';",
+                                "$('server').textContent=" + json.dumps(
+                                    'Página servida localmente · inicializações: ' + str(http.startup_count), ensure_ascii=False) + ';')
+        return page
+    http.render_page = render_page
+    http.page = render_page(provider.label).encode()
     return http
 
 
@@ -428,7 +496,7 @@ def main():
         key = os.getenv('NVIDIA_API_KEY')
         if not key:
             parser.error('Configure NVIDIA_API_KEY no ambiente local.')
-        if any(ord(char) < 33 or ord(char) == 127 for char in key):
+        if any(ord(char) < 33 or ord(char) > 126 for char in key):
             parser.error('NVIDIA_API_KEY inválida; remova espaços ou caracteres de controle.')
     if args.modo == 'openrouter':
         key = os.getenv('OPENROUTER_API_KEY') or getpass.getpass('Chave OpenRouter (oculta): ').strip()

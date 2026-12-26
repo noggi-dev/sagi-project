@@ -17,11 +17,16 @@ fs.chmodSync(temporary, 0o700);
 const statePath = path.join(temporary, '.local/share/sagi/estado.sqlite3');
 
 const fixture = String.raw`
-import sys, time
+import sys, time, os, json
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
+import sagi
 from sagi import server, Unavailable
 class Fake:
- label = 'SIMULADO — fixture local'
+ label = 'SIMULADO - fixture local'
+ mode = 'offline'
+ model = None
+ key = None
  def reply(self, text):
   if text in ('delay', 'normal'): time.sleep(2)
   if text == 'auth': raise Unavailable('Falha simulada de autenticação (401).')
@@ -29,12 +34,22 @@ class Fake:
   if text == 'timeout': raise Unavailable('Falha simulada de timeout.')
   if text == 'network': raise Unavailable('Falha simulada de rede.')
   return 'Resposta simulada: '+text
+if sys.argv[5] == 'key': os.environ['NVIDIA_API_KEY'] = 'synthetic-browser-key'
+else: os.environ.pop('NVIDIA_API_KEY', None)
+def simulated_post(url, payload, headers, timeout=90):
+ with Path(sys.argv[4]).open('a') as log: log.write(json.dumps(payload['model'])+'\n')
+ text=payload['messages'][-1]['content']
+ if text == 'delay': time.sleep(2)
+ return {'choices':[{'message':{'content':'Resposta simulada: '+text+' · '+payload['model']}}]}
+sagi.post = simulated_post
 s = server(Fake(), port=int(sys.argv[2]), estado_local=sys.argv[3])
 print(s.server_port, flush=True)
 s.serve_forever()
 `;
-function startServer(port = 0) {
-  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), statePath], { stdio: ['ignore', 'pipe', 'pipe'] });
+const inferenceLog=path.join(temporary, 'inference.log');
+const inferenceCount=()=>fs.existsSync(inferenceLog)?fs.readFileSync(inferenceLog,'utf8').trim().split('\n').filter(Boolean).length:0;
+function startServer(port = 0, keyAvailable = true) {
+  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), statePath, inferenceLog, keyAvailable?'key':'no-key'], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let out = '', err = '';
     const timer = setTimeout(() => reject(new Error(`fixture startup timeout: ${err}`)), 10000);
@@ -65,6 +80,7 @@ const pointerSwipe = async (page, from, to) => {
   await page.mouse.move(to.x, to.y, { steps: 5 });
   await page.mouse.up();
 };
+const reopenPanel=async page=>{await page.locator('#sprite').focus();if(await page.locator('#lab').getAttribute('aria-hidden')==='false')await page.keyboard.press('h');await page.keyboard.press('h');await page.waitForFunction(()=>!settingsRequest)};
 const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL', 'wingR'].map(id => document.getElementById(id).getAttribute('transform')));
 
 (async () => {
@@ -73,6 +89,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const failures = [];
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
+    if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
       for (const route of ['/', '/index.html']) {
         const page = await browser.newPage({ viewport });
@@ -113,6 +130,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     observe(filePage, 'file offline');
     await filePage.goto(`file://${path.join(root, 'index.html')}`);
     assert.equal(await filePage.title(), 'Sagi ↗');
+    assert.equal(await filePage.locator('#settingsForm').isVisible(),false);
+    assert.match(await filePage.locator('#settingsActive').textContent(),/Arquivo offline/);
     await filePage.keyboard.press('h');
     await filePage.keyboard.press('/');
     await filePage.locator('#question').fill('dormir');
@@ -142,7 +161,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     assert.equal(await sleepPage.evaluate(() => sleeping), false);
     await sleepPage.clock.fastForward(3000);
     await sleepPage.keyboard.press('/');
-    await sleepPage.locator('#question').fill('sleep-after-response');
+    await sleepPage.locator('#question').fill('delay');
     await sleepPage.keyboard.press('Enter');
     await sleepPage.waitForFunction(() => document.querySelector('#caption').textContent.includes('Pensando'));
     await sleepPage.keyboard.press('Escape');
@@ -263,12 +282,16 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     await postQuestion(page, 'stale-session');
     await page.waitForFunction(() => document.querySelector('#caption').textContent.includes('Sessão reiniciada'));
     assert.match(await page.locator('#caption').textContent(), /Reabra ou recarregue/);
+    if(await page.locator('#lab').getAttribute('aria-hidden')==='false')await page.keyboard.press('h');
+    await page.keyboard.press('h');
+    await page.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Sessão reiniciada'));
     await page.reload();
     assert.match(await page.locator('#provider').textContent(), /SIMULADO/);
     await postQuestion(page, 'fresh-session');
     await page.waitForFunction(() => document.querySelector('#caption').textContent.includes('Resposta simulada: fresh-session'));
 
     await filePage.close().catch(() => {});
+    await settingsFlow(browser,serverState,failures);
     assert.deepEqual(failures, [], 'pageerror events');
     console.log('PASS: routes, viewports, voice indicator, isolated clock sleep/wake, metrics, errors, cancellation, pointer swipes, reduced motion, session restart and file offline. Hidden visibility emulated; no tablet performance claim. Screenshots in /tmp.');
   } finally {
@@ -277,3 +300,82 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     fs.rmSync(temporary, { recursive: true, force: true });
   }
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
+
+
+async function settingsFlow(browser,serverState,failures){
+ for(const width of [320,390,800,1366]){
+  const page=await browser.newPage({viewport:{width,height:900}});
+  page.on('pageerror',e=>failures.push('settings '+e.message));
+  await page.goto(`http://127.0.0.1:${serverState.port}/index.html`);
+  await page.keyboard.press('h');
+  await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('Ativo confirmado:'));
+  await page.locator('#settingsMode').selectOption('nvidia');
+  assert.equal(await page.locator('#settingsModel').inputValue(),'nvidia/nemotron-3.5-lightning-30b-a3b');
+  const before=inferenceCount();
+  await page.locator('#settingsApply').click();
+  assert.match(await page.locator('#settingsStatus').textContent(),/Confirme acesso/);
+  await page.locator('#trialConfirmed').check();
+  await page.locator('#settingsApply').click();
+  await page.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Modelo selecionado'));
+  assert.match(await page.locator('#provider').textContent(),/NVIDIA/);
+  assert.equal(inferenceCount(),before,'selecionar não pode executar inferência');
+  await page.locator('#settingsModel').selectOption('nvidia/nemotron-3-nano-30b-a3b');
+  assert.equal(await page.locator('#trialConfirmed').isChecked(),false);
+  await page.locator('#settingsModel').selectOption('custom');
+  await page.locator('#settingsCustom').fill('nvidia/invalido:teste');
+  await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
+  assert.match(await page.locator('#settingsStatus').textContent(),/ID NVIDIA válido/);
+  await page.locator('#settingsCustom').fill('nvidia/test-custom');
+  await page.locator('#settingsCustom').press('h');
+  await page.locator('#settingsCustom').press('v');
+  assert.equal(await page.locator('#lab').getAttribute('aria-hidden'),'false');
+  assert.equal(await page.locator('#micIndicator').isVisible(),false);
+  await page.locator('#settingsCustom').fill('nvidia/test-custom');
+  assert.equal(await page.locator('#trialConfirmed').isChecked(),false);
+  await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
+  await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('nvidia/test-custom'));
+  assert.equal(inferenceCount(),before);
+  assert(await page.evaluate(()=>document.getElementById('lab').scrollWidth<=innerWidth),'painel sem overflow horizontal');
+  await page.screenshot({path:`/tmp/sagi-model-settings-${width}.png`});
+  await page.locator('#settingsTalk').click();
+  assert.equal(await page.locator('#entry').isVisible(),true);
+  await page.locator('#question').fill('teste visual');await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.getElementById('caption').textContent.includes('Resposta simulada: teste visual'));
+  assert.match(await page.locator('#caption').textContent(),/nvidia\/test-custom/);
+  assert.equal(inferenceCount(),before+1);
+  if(width===390){
+   const stale=await browser.newPage();await stale.goto(`http://127.0.0.1:${serverState.port}/`);
+   await reopenPanel(page);
+   await page.locator('#settingsModel').selectOption('nvidia/nemotron-3-nano-30b-a3b');
+   await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
+   await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('nvidia/nemotron-3-nano-30b-a3b'));
+   const n=inferenceCount();await postQuestion(stale,'pergunta de aba antiga');
+   await stale.waitForFunction(()=>document.getElementById('caption').textContent.includes('outra aba'));
+   assert.equal(inferenceCount(),n,'aba antiga não pode enviar pergunta ao modelo novo');
+   await stale.close();
+  }
+  await reopenPanel(page);
+  await page.locator('#settingsMode').selectOption('offline');await page.locator('#settingsApply').click();
+  await page.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Modo offline aplicado'),null,{timeout:5000}).catch(async error=>{console.error('settings failure',width,await page.evaluate(()=>({status:document.getElementById('settingsStatus').textContent,mode:document.getElementById('settingsMode').value,label:document.getElementById('provider').textContent,busy,settingsBusy,pending:!!settingsRequest})));throw error});
+  await page.reload();await page.keyboard.press('h');
+  await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('Local · sem modelo'));
+  if(width===390){
+   await page.route('**/settings',route=>route.request().method()==='POST'?route.abort():route.continue());
+   await page.locator('#settingsMode').selectOption('nvidia');await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
+   await page.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('escolha pode ter sido aplicada'));
+   assert.equal(await page.locator('#settingsApply').isEnabled(),true);
+   assert.match(await page.locator('#settingsActive').textContent(),/Local · sem modelo/);
+   await page.unroute('**/settings');
+  }
+  await page.close();
+ }
+ const noKey=await startServer(0,false);
+ try{
+  const p=await browser.newPage({viewport:{width:390,height:844}});await p.goto(`http://127.0.0.1:${noKey.port}/`);await p.keyboard.press('h');
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('ausente'));
+  await p.locator('#settingsMode').selectOption('nvidia');await p.locator('#trialConfirmed').check();await p.locator('#settingsApply').click();
+  await p.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Chave NVIDIA ausente'));
+  assert.match(await p.locator('#settingsActive').textContent(),/SIMULADO/);await p.close();
+ }finally{await stopServer(noKey.child)}
+ console.log('PASS: escolha visual, confirmação por modelo, ID custom, chave ausente, troca offline, labels e aba antiga sem inferência.');
+}
