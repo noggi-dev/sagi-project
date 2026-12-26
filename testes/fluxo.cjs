@@ -3,10 +3,11 @@ const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm'), a
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const src=html.split('<script>')[1].split('</script>')[0];
 const nodes={},events={}, timers=new Map();
-let frame,id=0, t=1200, active=false, started=0;
+let frame,id=0, t=1200, active=false, started=0, hiddenCancels=0, motionChange;
 function el(name){
  const data={};
  return {data,children:[],open:false,
+ dataset:{},getAttribute(k){return data[k]??null},
  get textContent(){return data.text||''},
  set textContent(v){data.text=String(v);this.children=[]},
  hidden:name==="entry",focus(){},blur(){},style:{},classList:{toggle(key,b){data[key]=b}},
@@ -27,18 +28,43 @@ function step(ms){
  for(const [key,job] of [...timers]) if(job.until<=t&&timers.delete(key))job.fn();
  frame(t);
 }
-const ctx={window:{SpeechRecognition:Speech},document,performance:{now:()=>t},innerWidth:800,innerHeight:1280,
- matchMedia:()=>({matches:false}),requestAnimationFrame:f=>frame=f,setInterval(){},clearInterval(){},AbortController,
+const fixedMath=Object.create(Math);fixedMath.random=()=>.5;
+const ctx={Math:fixedMath,window:{SpeechRecognition:Speech,addEventListener(){}},navigator:{onLine:true},document,performance:{now:()=>t},innerWidth:800,innerHeight:1280,
+ matchMedia:()=>({matches:false,addEventListener(type,fn){motionChange=fn}}),requestAnimationFrame:f=>{frame=f;return ++id},cancelAnimationFrame(){hiddenCancels++},setInterval(){return ++id},clearInterval(){},AbortController,
  setTimeout(fn,dt){timers.set(++id,{fn,until:t+dt});return id},clearTimeout:key=>timers.delete(key)};
-vm.runInNewContext(src,ctx);
+vm.runInNewContext(src+"\nglobalThis.testAvatar={state:deriveAvatarState,set(v){sleeping=!!v.sleep;listener=v.listening?{}:null;busy=!!v.thinking;avatarEvent=v.disconnected?'disconnected':'idle';talking=v.responding?performance.now()+1000:0;joy=v.happy?performance.now()+1000:0;curious=v.curious?performance.now()+1000:0;surpriseUntil=v.surprised?performance.now()+500:0},render:animate,aim,resetSleep,sleepTimer:()=>sleepTimer,sleeping:()=>sleeping};",ctx);
 const lab=()=>!!document.body.data.lab;
+ctx.testAvatar.set({});assert.equal(ctx.testAvatar.state(),'idle');
+ctx.testAvatar.set({happy:true});assert.equal(ctx.testAvatar.state(),'happy');
+ctx.testAvatar.set({responding:true});assert.equal(ctx.testAvatar.state(),'responding');
+ctx.testAvatar.set({curious:true});assert.equal(ctx.testAvatar.state(),'curious');
+ctx.testAvatar.set({surprised:true});assert.equal(ctx.testAvatar.state(),'surprised');
+ctx.testAvatar.set({sleep:true});assert.equal(ctx.testAvatar.state(),'sleep');
+ctx.testAvatar.set({disconnected:true});assert.equal(ctx.testAvatar.state(),'disconnected');
+ctx.testAvatar.set({sleep:true,disconnected:true});assert.equal(ctx.testAvatar.state(),'sleep');
+ctx.testAvatar.set({sleep:true,listening:true,disconnected:true});assert.equal(ctx.testAvatar.state(),'listening');
+ctx.testAvatar.set({thinking:true,sleep:true});assert.equal(ctx.testAvatar.state(),'thinking');
+ctx.testAvatar.set({disconnected:true});assert.equal(ctx.testAvatar.state(),'disconnected');
+ctx.testAvatar.set({});ctx.testAvatar.aim(350,350);assert.equal(ctx.testAvatar.state(),'curious','toque/ponteiro deve provocar curiosidade');
+ctx.testAvatar.set({listening:true});ctx.testAvatar.aim(350,350);assert.equal(ctx.testAvatar.state(),'listening','escuta bloqueia curiosidade');
+ctx.testAvatar.set({thinking:true});ctx.testAvatar.aim(350,350);assert.equal(ctx.testAvatar.state(),'thinking','pensamento bloqueia curiosidade');
+ctx.testAvatar.set({disconnected:true});ctx.testAvatar.aim(350,350);assert.equal(ctx.testAvatar.state(),'disconnected','desconexão continua prioritária');
+document.hidden=true;assert.equal(ctx.testAvatar.state(),'hidden');document.hidden=false;
+ctx.testAvatar.set({});
+motionChange({matches:true});t+=120;ctx.testAvatar.render(t);
+const staticPose=['head','fringe','torso','star','orbit','pin','wingL','wingR','mouth'].map(key=>nodes[key].data.transform);
+t+=500;ctx.testAvatar.render(t);
+assert.deepEqual(['head','fringe','torso','star','orbit','pin','wingL','wingR','mouth'].map(key=>nodes[key].data.transform),staticPose,'reduced motion deve manter pose decorativa estática');
+motionChange({matches:false});
 const pt=y=>({isPrimary:true,button:0,clientX:360,clientY:y,pointerId:1,target:nodes.sprite});
 function touch(d=100,y=400){events.pointerdown(pt(400));step(d);events.pointerup(pt(y))}
 function speak(s){active.onresult({results:[[{transcript:s}]]})}
 step(44);assert.equal(lab(),false);
 assert.equal(started,0);
 touch(100,250);assert(lab());assert.equal(nodes.resolution.textContent,'800 × 1280');
-touch();assert(!lab());
+touch();assert(!lab());assert(ctx.testAvatar.sleepTimer(),'tap deve reagendar sono');
+const tapSleep=[...timers.values()].find(job=>job.until===t+120000);assert(tapSleep,'tap deve armar timer de 120 s');
+tapSleep.fn();assert(ctx.testAvatar.sleeping(),'timer de 120 s deve adormecer');ctx.testAvatar.set({});ctx.testAvatar.resetSleep();
 touch(700);assert(!active);assert.match(nodes.caption.textContent,/servidor/);
 touch(700);assert(active);assert.equal(active.lang,'pt-BR');
 speak('Sagi, abre o home lab');assert(!active);assert(lab());
@@ -48,7 +74,7 @@ touch(700);speak('Fecha o homelab');assert(!lab());
 touch(700);speak('Abra os meus arquivos');assert(!lab());assert.match(nodes.caption.textContent,/Tente/);
 touch(700);active.onerror();assert(!active);
 touch(700);step(13000);assert(!active);
-touch(700);document.hidden=true;events.visibilitychange();assert(!active);
+touch(700);document.hidden=true;events.visibilitychange();assert(!active);assert(hiddenCancels>0);
 document.hidden=false;events.visibilitychange();
 events.keydown({key:'h'});assert(lab());
 events.keydown({key:'Escape'});assert(!lab());
@@ -69,7 +95,7 @@ const net={...ctx,fetch:async (url,params)=>{
   return {ok:true,json:async()=>({answer:'Quatro!'})};
 }};
 document.body=el();
-vm.runInNewContext(src.replace("const backend='';","const backend='Ollama';"),net);
+vm.runInNewContext(src.replace("const backend='';","const backend='Ollama';")+"\nglobalThis.testAvatar={sleepTimer:()=>sleepTimer,sleeping:()=>sleeping};",net);
 events.pointerdown(pt(450));
 events.pointerup({...pt(450),clientX:180});
 assert.equal(nodes.entry.hidden,false);
@@ -79,8 +105,10 @@ assert.deepEqual(sent,[['/chat',{text:'Sagi, quanto é dois mais dois?'}]]);
 setImmediate(()=>{
  assert.equal(nodes.caption.textContent,'Quatro!');
  assert.equal(nodes.entry.hidden,true);
- console.log('OK · texto digitado, envio ao servidor e resposta na legenda');
- metricFlow().catch(error=>{console.error(error);process.exitCode=1});
+ const responseSleep=timers.get(net.testAvatar.sleepTimer());assert(responseSleep,'fim da pergunta deve reagendar sono');assert.equal(responseSleep.until,t+120000);
+ responseSleep.fn();assert(net.testAvatar.sleeping(),'timer após resposta deve adormecer');
+ console.log('OK · texto digitado, envio ao servidor, resposta e timer de sono');
+ metricFlow().then(providerFlow).catch(error=>{console.error(error);process.exitCode=1});
 });
 
 async function metricFlow(){
@@ -119,4 +147,31 @@ async function metricFlow(){
  events.keydown({key:'Escape'});
  assert(pending[3].options.signal.aborted);
  console.log('OK · métricas, histórico, teclado, falha, recuperação e cancelamento');
+}
+
+async function providerFlow(){
+ const pending=[],flush=()=>new Promise(resolve=>setImmediate(resolve));
+ document.body=el();
+ const appSrc=src.replace("const backend='';","const backend='NVIDIA';")+"\nglobalThis.testApp={command,state:deriveAvatarState};";
+ const appCtx={...ctx,fetch:(url,options)=>new Promise((resolve,reject)=>{pending.push({url,options,resolve});options.signal.addEventListener('abort',()=>reject(new Error('aborted')))} )};
+ vm.runInNewContext(appSrc,appCtx);
+ appCtx.testApp.command('abre painel');
+ assert.equal(pending.length,0,'comando local não pode chamar modelo');
+ appCtx.testApp.command('responda isto');
+ assert.equal(pending.length,1);
+ assert.equal(pending[0].options.signal.aborted,false);
+ assert([...timers.values()].some(job=>job.until===t+35000),'NVIDIA timeout deve ser 35 s');
+ pending[0].resolve({ok:false,status:503,json:async()=>({error:'Limite NVIDIA: tente mais tarde'})});await flush();
+ assert.match(nodes.caption.textContent,/Limite NVIDIA/);
+ assert.equal(appCtx.testApp.state(),'disconnected');
+ appCtx.testApp.command('responda outra vez');
+ assert.equal(pending.length,2);
+ pending[1].resolve({ok:false,status:403,json:async()=>({error:'Forbidden'})});await flush();
+ assert.match(nodes.caption.textContent,/recarregue a página/);
+ appCtx.testApp.command('cancelar este pedido');
+ assert.equal(pending.length,3);
+ events.keydown({key:'Escape'});
+ assert.equal(pending[2].options.signal.aborted,true);
+ assert.match(nodes.caption.textContent,/pode ainda processá-lo/);
+ console.log('OK · NVIDIA, comandos locais, desconexão, sessão 403 e cancelamento');
 }

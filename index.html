@@ -50,6 +50,7 @@ h2{margin-top:0}
 #question{display:block;width:100%;padding:8px 0 2px;font:18px system-ui;color:white;outline:none;background:transparent;border:0;user-select:text;-webkit-user-select:text}
 #caption{max-height:42%;overflow:auto;font-size:clamp(15px,1.8vw,19px);max-width:min(92%,660px);overflow-wrap:anywhere}
 #caption.long{pointer-events:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+#micIndicator{position:fixed;z-index:5;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 14px;border:1px solid #45fbe2;border-radius:999px;background:#08091bf2;color:#45fbe2;font:600 13px system-ui;pointer-events:none}#micIndicator[hidden]{display:none}
 
 #lab:has(#metrics:not([hidden])){bottom:clamp(128px,25vmin,220px);padding-bottom:20px}
 #metricsState,#historyState{margin-bottom:12px}
@@ -63,7 +64,7 @@ h2{margin-top:0}
 @media(max-width:350px){#metrics dl{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
+<body data-sleep-seconds="120">
 <div id="world">
 <div id="sky" aria-hidden="true"></div>
 <section id="lab" aria-hidden="true">
@@ -146,17 +147,36 @@ h2{margin-top:0}
 
 </div>
 <form id="entry" hidden><label id="route" for="question">Pedido local</label><input autocomplete="off" placeholder="Pergunte à Sagi e pressione Enter" maxlength="700" id="question" enterkeyhint="send"></form>
+<div id="micIndicator" role="status" aria-live="polite" hidden>Microfone ativo · ouvindo</div>
 <div id="caption" role="status" aria-live="polite"></div>
 </div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const sprite=$('sprite'), world=$('world'), caption=$('caption');
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+const sleepSetting=Number(document.body.getAttribute?document.body.getAttribute('data-sleep-seconds'):NaN);
+const sleepSeconds=Number.isFinite(sleepSetting)&&sleepSetting>=30&&sleepSetting<=3600?sleepSetting:120;
 const Voice=window.SpeechRecognition || window.webkitSpeechRecognition;
 const now=()=>performance.now(), boot=now();
 let lab=false, listener=null, voiceOK=false, pending=0, noteTimeout, stopTimeout, holdTimer;
 let frameTime=0,frames=0, sample=now(),fps=0, wink=0, joy=0, curious=0, talking=0, sleeping=false;
+let avatarEvent='idle', sleepTimer=null, rafId=null, requestId=0, chatController=null, reportTimer=null, surpriseUntil=0;
+function deriveAvatarState(t=now()){
+ if(document.hidden)return 'hidden';
+ if(listener)return 'listening';
+ if(busy)return 'thinking';
+ if(sleeping)return 'sleep';
+ if(typeof navigator!=='undefined'&&navigator.onLine===false||avatarEvent==='disconnected')return 'disconnected';
+ if(t<surpriseUntil)return 'surprised';
+ if(t<talking)return 'responding';
+ if(t<joy)return 'happy';
+ if(t<curious)return 'curious';
+ return 'idle';
+}
+function setAvatarEvent(name){avatarEvent=name;if(name==='wake'||name==='panel-open')surpriseUntil=now()+700;}
+function resetSleep(){clearTimeout(sleepTimer);sleepTimer=null;if(sleepSeconds>0&&!busy&&!listener&&$('entry').hidden&&!document.hidden)sleepTimer=setTimeout(()=>{if(!busy&&!listener&&$('entry').hidden){sleeping=true;setAvatarEvent('sleep')}},sleepSeconds*1000)}
 let tx=0,ty=0,x=0,y=0, gazeExpiry=0, drift=0, blink=0,nextBlink=now()+2200;
 let press=null,lastTap=-1000, count=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -285,7 +305,7 @@ function report(){
  $('voiceStatus').className='tag'+(listener?' active':'');
 }
 function scene(open){
- lab=open; sleeping=false;
+ lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
@@ -298,6 +318,7 @@ function aim(a,b){
  tx=clamp((a-box.left-box.width*.5)/(box.width*.42),-1,1);
  ty=clamp((b-box.top-box.height*.52)/(box.height*.42),-1,1);
  gazeExpiry=now()+1650;
+ if(!sleeping&&!listener&&!busy)curious=now()+1050;
 }
 function eye(which,closed,level){
  attr('shut'+which,'opacity',closed?1:0);
@@ -307,37 +328,45 @@ function eye(which,closed,level){
  move('gaze'+which,'translate('+(x*34)+' '+(y*22)+')');
 }
 function animate(t){
- requestAnimationFrame(animate);
- if(document.hidden||t-frameTime<(reduce?98:lab?78:39))return;
+ if(document.hidden){rafId=null;return}
+ rafId=requestAnimationFrame(animate);
+ if(t-frameTime<(reduce?98:lab?78:39))return;
  frameTime=t;frames++;
  if(t-sample>=1000){fps=Math.round(1000*frames/(t-sample));frames=0;sample=t}
- if(t>gazeExpiry&&t>drift){
-  tx=lab?-.72:reduce?0:(Math.random()-.5)*1.1;
-  ty=lab?-.34:reduce?0:(Math.random()-.5)*.65;
-  drift=t+1250+Math.random()*2380;
-  if(!reduce&&Math.random()<.45)curious=t+1050;
+ const state=deriveAvatarState(t);
+ if(!reduce&&state!=='sleep'&&state!=='disconnected'&&t>gazeExpiry&&t>drift){
+  tx=lab?-.72:(Math.random()-.5)*1.1;
+  ty=lab?-.34:(Math.random()-.5)*.65;
+  drift=t+8000+Math.random()*6000;
+  if(Math.random()<.45)curious=t+1050;
  }
- x+=(tx-x)*.26;y+=(ty-y)*.24;
- if(t>nextBlink){blink=t;nextBlink=t+2350+Math.random()*3900}
- const phase=reduce?0:t/1000, breath=sine(phase*2), funny=t<joy, focus=!!listener||busy;
+ if(state!=='sleep'&&state!=='disconnected'){
+  if(reduce){x=tx;y=ty}else{x+=(tx-x)*.26;y+=(ty-y)*.24}
+ }
+ if(!reduce&&state!=='sleep'&&state!=='disconnected'&&t>nextBlink){blink=t;nextBlink=t+8000+Math.random()*6000}
+ document.body.dataset.avatarState=state;
+ const phase=reduce?0:t/1000, breath=state==='idle'&&!reduce?sine(phase*.72)*.16:0, funny=state==='happy'||state==='surprised', focus=state==='listening'||state==='thinking';
+ const activeMotion=!reduce&&(state==='thinking'||state==='responding'||state==='happy'||state==='surprised');
  const close=blink&&t-blink<138, winking=t<wink, pose=focus?1:t<curious?.7:0;
- const lift=sleeping?13:focus?-9:funny?-7:0;
- const lean=reduce?0:1.8*sine(.86*phase)+2.4*x+pose*5-(winking?3:0);
+ const sleepingPose=state==='sleep', offlinePose=state==='disconnected', surprised=state==='surprised';
+ const lift=sleepingPose?13:offlinePose?4:focus?-9:funny?-7:0;
+ const lean=activeMotion?1.8*sine(.86*phase)+2.4*x+pose*5-(winking?3:0):0;
  move('head','translate('+(x*12)+' '+(lift+breath*7+y*7)+') rotate('+lean+' 631 815)');
- move('fringe','rotate('+(reduce?0:1.35*sine(phase*2-.62)+.8*x)+' 645 284)');
- move('torso','translate(0 '+(breath*4)+')');
- move('star','rotate('+(sine(phase*2.1)*3)+' 627 1155)');
- move('orbit','rotate('+(sine(phase*.48)*5)+' 645 630)');
- move('pin','rotate('+(sine(phase*3)*1.7+pose*7)+' 919 321)');
- const spread=reduce?0:(focus?36:funny?22:0)+12*sine(phase*2.1);
+ move('fringe',activeMotion?'rotate('+(1.35*sine(phase*2-.62)+.8*x)+' 645 284)':'');
+ move('torso',breath?'translate(0 '+(breath*4)+')':'');
+ move('star',activeMotion?'rotate('+(sine(phase*2.1)*3)+' 627 1155)':'');
+ move('orbit',activeMotion?'rotate('+(sine(phase*.48)*5)+' 645 630)':'');
+ move('pin',activeMotion?'rotate('+(sine(phase*3)*1.7+pose*7)+' 919 321)':'');
+ const spread=activeMotion?(focus?36:funny?22:0)+12*sine(phase*2.1):0;
  move('wingL','translate('+(-spread)+' '+(spread*.52)+')');
  move('wingR','translate('+spread+' '+(-spread*.35)+')');
  attr('brow','opacity',focus?1:0);
  move('brow','translate(0 '+(-pose*23-(funny?16:0))+')');
- attr('spark','opacity',funny||focus?1:0);
- eye('L',sleeping||close||winking,focus?1.065:1);
- eye('R',sleeping||close,focus?1.065:1);
- const mouth=sleeping?.03:t<talking?.5+.42*sine(phase*22):focus?.16:funny?1:.84+.07*sine(phase*1.66);
+ attr('spark','opacity',state==='thinking'||funny?1:0);
+ eye('L',sleepingPose||(!reduce&&(close||winking)),focus||surprised?1.065:1);
+ eye('R',sleepingPose||(!reduce&&close),focus||surprised?1.065:1);
+ const mouth=reduce?(sleepingPose?.03:focus?.16:surprised?1:funny?1:.84):sleepingPose?.03:state==='responding'?.5+.42*sine(phase*22):focus?.16:funny?1:offlinePose?.38:.84;
+ $('micIndicator').hidden=!listener;
  move('mouth','rotate(-15 647 850) translate(0 '+(850*(1-mouth))+') scale(1 '+mouth+') rotate(15 647 850)');
  attr("rest","opacity",sleeping||focus?1:0);attr("mouth","opacity",sleeping||focus?0:1);
  attr('fang','opacity',mouth>.35?1:0);
@@ -347,10 +376,11 @@ const monitoring=false; // SAGI_METRICS
 const backend=''; // SAGI_PROVIDER
 let busy=false;
 function hideEntry(){
- $('entry').hidden=true;$('question').blur();
+ $('entry').hidden=true;$('question').blur();resetSleep();
 }
 function typeHere(){
  if(busy)return;
+ clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  cancelVoice();notice('',1);
  $('entry').hidden=false;
  $('route').textContent=backend?'Texto para '+backend:'Modo offline · comandos como “abrir painel”';
@@ -368,40 +398,45 @@ if(backend){
 const serverLabel=$('server').textContent;
 async function ask(text){
  if(busy)return;
- busy=true;
+ clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
+ busy=true;const request=++requestId,controller=new AbortController();chatController=controller;
+ const timeout=setTimeout(()=>controller.abort(),backend.includes('NVIDIA')?35000:135000);
  notice(backend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+backend,0,true);
  try{
-  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1'},body:JSON.stringify({text})});
+  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1'},body:JSON.stringify({text}),signal:controller.signal});
   const a=await r.json();
-  if(!r.ok){notice(a.error||'Não consegui responder.',8000);return}
+  if(request!==requestId)return;
+  if(!r.ok){if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail+' A Sagi segue aqui; tente depois.',8000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
+  setAvatarEvent('response');
   reply(a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
   caption.className='on long';caption.scrollTop=0;
- }catch(e){notice('Sem conexão com o servidor da Sagi.',4500)}
- finally{busy=false}
+ }catch(e){if(request===requestId){setAvatarEvent('disconnected');notice(controller.signal.aborted?'Pedido cancelado ou expirado. O provedor pode ainda processá-lo.':'Sem conexão com o servidor da Sagi.',6500)}}
+ finally{clearTimeout(timeout);if(request===requestId){busy=false;chatController=null;resetSleep()}}
 }
 
 function command(phrase){
+ clearTimeout(sleepTimer);sleeping=false;avatarEvent='idle';resetSleep();
  let s=phrase.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').trim();
  s=s.replace(/^sagi[ ,]+/,'').trim();
  if(/^(fecha|fechar|sair|sai|volta|voltar|volte|retorna|retornar)( (do |o )?(home ?lab|painel|servidor))?$/.test(s))scene(false);
  else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
- else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;notice('Zzz…',1300)}
- else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;reply('Oi! Tô aqui.')}
+ else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
+ else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
  else if(backend)ask(phrase);
  else notice('Ouvi “'+phrase.slice(0,65)+'”. Tente “abrir painel” ou “voltar”.',4000);
 }
 function cancelVoice(){
- const old=listener;listener=null;clearTimeout(stopTimeout);
+ const old=listener;listener=null;$('micIndicator').hidden=true;clearTimeout(stopTimeout);
  if(old){try{old.abort()}catch(e){}}
- report();
+ report();if(!busy&&$('entry').hidden)resetSleep();
 }
 function listen(){
- sleeping=false;
+ clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  if(busy){notice('Ainda estou pensando…');return}
  if(listener){cancelVoice();notice('Parei de ouvir.');return}
- if(!Voice){notice('Voz indisponível neste navegador.\nDeslize para cima para abrir o painel.',4000);return}
+ if(!Voice){resetSleep();notice('Voz indisponível neste navegador.\nDeslize para cima para abrir o painel.',4000);return}
  if(!voiceOK&&now()>=pending){
-  pending=now()+12000;
+  pending=now()+12000;resetSleep();
   notice((backend?'Texto para '+backend+'. ':'')+'O navegador pode enviar áudio a um servidor para reconhecer sua voz.\nSe concordar, segure de novo em até 12 segundos.',12000);return;
  }
  voiceOK=true;
@@ -411,8 +446,8 @@ function listen(){
   notice('Não consegui ouvir. Confira o microfone e a conexão ou deslize para cima.',4200);
  };
  try{
-  r=new Voice();listener=r;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
-  r.onstart=()=>{if(listener===r){notice('Ouvindo… '+(backend?' · '+backend:''),0,true);report()}};
+  r=new Voice();listener=r;$('micIndicator').hidden=false;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
+  r.onstart=()=>{if(listener===r){$('micIndicator').hidden=false;notice('Ouvindo… '+(backend?' · '+backend:''),0,true);report()}};
   r.onresult=e=>{
    if(listener!==r)return;
    const text=e.results[0][0].transcript;
@@ -425,9 +460,10 @@ function listen(){
  }catch(e){fail()}
 }
 function tap(){
- if(listener){cancelVoice();notice('Microfone desligado.');return}
+ if(sleeping){sleeping=false;clearTimeout(sleepTimer);setAvatarEvent('wake');reply('Tô aqui!');resetSleep();return}
+ sleeping=false;avatarEvent='idle';resetSleep();
+ if(listener){cancelVoice();notice('Microfone desligado.');resetSleep();return}
  if(lab){scene(false);return}
- if(sleeping){sleeping=false;reply('Tô aqui!');return}
  if(now()-lastTap<350){
   lastTap=-1000;
   try{
@@ -442,6 +478,7 @@ function tap(){
 }
 world.addEventListener('contextmenu',e=>e.preventDefault());
 world.addEventListener('pointerdown',e=>{
+ resetSleep();
  if(e.target===caption||e.target===$('question')||e.target===$('entry'))return;
  if(!$('entry').hidden){hideEntry();return}
  if(!e.isPrimary||e.button!==0||(lab&&!sprite.contains(e.target)))return;
@@ -470,17 +507,24 @@ document.addEventListener('keydown',e=>{
  if(!$('entry').hidden){if(e.key==='Escape')hideEntry();return}
  if(e.key==='/'){e.preventDefault();typeHere();return}
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
- if(e.key==='Escape'){if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
+ clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';resetSleep();
+ if(e.key==='Escape'){if(chatController){requestId++;chatController.abort();chatController=null;busy=false;resetSleep();notice('Pedido cancelado. O provedor pode ainda processá-lo.',6500)}else if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
  if(e.key.toLowerCase()==='h'){cancelVoice();scene(!lab)}
  if(e.key.toLowerCase()==='v')listen();
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopMetrics();clearTimeout(holdTimer);press=null;cancelVoice();notice('',1)}
- else{frames=0;sample=now();if(lab)startMetrics()}
+ if(document.hidden){stopMetrics();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab)startMetrics();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
-setInterval(report,1000);
-requestAnimationFrame(animate);
+const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};
+if(motionQuery.addEventListener)motionQuery.addEventListener('change',motionChanged);
+else if(motionQuery.addListener)motionQuery.addListener(motionChanged);
+window.addEventListener&&window.addEventListener('offline',()=>{setAvatarEvent('disconnected');notice('Sem conexão. A Sagi segue aqui.',4500)});
+window.addEventListener&&window.addEventListener('online',()=>{if(avatarEvent==='disconnected')setAvatarEvent('online');notice('Conexão disponível.',1800)});
+resetSleep();
+reportTimer=setInterval(report,1000);
+if(!document.hidden)rafId=requestAnimationFrame(animate);
 </script>
 </body>
 </html>

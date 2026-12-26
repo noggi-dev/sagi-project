@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 import getpass
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -24,6 +25,8 @@ PERSONA = ("Você é Sagi, companheira digital curiosa e bem-humorada. Responda 
 MODELS = ('qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b')
 ROUTER = 'https://openrouter.ai/api/v1/chat/completions'
 LOCAL = 'http://127.0.0.1:11434/api/chat'
+NVIDIA = 'https://integrate.api.nvidia.com/v1/chat/completions'
+NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b'
 
 
 class Unavailable(Exception):
@@ -35,14 +38,26 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def post(url, payload, headers):
+def post(url, payload, headers, timeout=90):
     req = urllib.request.Request(url, json.dumps(payload).encode(),
                                  {'Content-Type': 'application/json', **headers})
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with http.open(req, timeout=90) as response:
-            return json.loads(response.read(512000))
+        with http.open(req, timeout=timeout) as response:
+            data = response.read(512000)
+        try:
+            return json.loads(data)
+        except (ValueError, TypeError):
+            if url == NVIDIA:
+                raise Unavailable('Resposta NVIDIA não contém JSON válido; sem troca de provedor.')
+            raise
     except urllib.error.HTTPError as exc:
+        if url == NVIDIA:
+            if exc.code in (401, 403):
+                raise Unavailable('Acesso NVIDIA recusado. Confira a chave e a conta trial.')
+            if exc.code == 429:
+                raise Unavailable('Limite NVIDIA atingido. Tente mais tarde; sem troca de provedor.')
+            raise Unavailable(f'Provedor NVIDIA indisponível (HTTP {exc.code}).')
         if exc.code == 429:
             raise Unavailable('Limite atingido. Tente mais tarde. Não troquei de provedor.')
         if exc.code in (401, 403):
@@ -50,7 +65,18 @@ def post(url, payload, headers):
         if exc.code == 404 and url == LOCAL:
             raise Unavailable('Modelo ausente. Baixe o modelo selecionado no Ollama.')
         raise Unavailable(f'Provedor indisponível (HTTP {exc.code}).')
+    except urllib.error.URLError as exc:
+        if url == NVIDIA:
+            if isinstance(exc.reason, (TimeoutError,)):
+                raise Unavailable('Tempo de resposta NVIDIA esgotado; sem troca de provedor.')
+            raise Unavailable('Falha de rede NVIDIA; sem troca de provedor.')
+        raise Unavailable('Verifique o Ollama local.' if url == LOCAL else
+                          'Confira a internet e a disponibilidade do serviço gratuito.')
     except (OSError, ValueError):
+        if url == NVIDIA:
+            if isinstance(sys.exc_info()[1], TimeoutError):
+                raise Unavailable('Tempo de resposta NVIDIA esgotado; sem troca de provedor.')
+            raise Unavailable('Falha de rede NVIDIA; sem troca de provedor.')
         raise Unavailable('Verifique o Ollama local.' if url == LOCAL else
                           'Confira a internet e a disponibilidade do serviço gratuito.')
 
@@ -80,12 +106,27 @@ def codex(text):
 
 
 class Provider:
-    def __init__(self, mode, model='qwen3:1.7b', key=None):
-        if mode not in ('ollama', 'openrouter', 'codex', 'offline') or model not in MODELS:
+    def __init__(self, mode, model=None, key=None):
+        if mode not in ('ollama', 'openrouter', 'codex', 'offline', 'nvidia'):
             raise ValueError('Configuração não permitida.')
+        if mode == 'nvidia':
+            model = NVIDIA_MODEL if model is None else model
+            if (not isinstance(model, str) or len(model) > 128
+                    or not re.fullmatch(r'nvidia/[A-Za-z0-9][A-Za-z0-9._-]{0,119}', model, re.ASCII)):
+                raise ValueError('Modelo NVIDIA inválido.')
+        else:
+            model = MODELS[1] if model is None else model
+            if model not in MODELS:
+                raise ValueError('Configuração não permitida.')
+        if mode == 'nvidia':
+            key = os.getenv('NVIDIA_API_KEY') if key is None else key
+            if key is not None and (not isinstance(key, str) or not key
+                                    or any(ord(char) < 33 or ord(char) == 127 for char in key)):
+                raise ValueError('Chave NVIDIA inválida.')
         self.mode, self.model, self.key = mode, model, key
         self.label = {'ollama': 'Ollama · '+model, 'openrouter': 'OpenRouter · gratuito',
-                      'codex': 'Codex · confirmar no notebook', 'offline': 'Local · sem modelo'}[mode]
+                      'codex': 'Codex · confirmar no notebook', 'offline': 'Local · sem modelo',
+                      'nvidia': 'NVIDIA · '+model}[mode]
 
     def reply(self, text):
         if self.mode == 'offline':
@@ -103,6 +144,21 @@ class Provider:
                                         max_tokens=320, stream=False),
                           {'Authorization': 'Bearer '+self.key})
             return result['choices'][0]['message']['content']
+        if self.mode == 'nvidia':
+            if os.getenv('NVIDIA_TRIAL_CONFIRMED') != '1':
+                raise Unavailable('Confirme disponibilidade e gratuidade da conta NVIDIA definindo NVIDIA_TRIAL_CONFIRMED=1.')
+            if not self.key:
+                raise Unavailable('Chave NVIDIA ausente. Configure NVIDIA_API_KEY no ambiente local.')
+            result = post(NVIDIA, dict(model=self.model, messages=messages, max_tokens=320,
+                                       stream=False, chat_template_kwargs={'enable_thinking': False}),
+                          {'Authorization': 'Bearer '+self.key}, timeout=30)
+            try:
+                content = result['choices'][0]['message']['content']
+            except (KeyError, IndexError, TypeError):
+                raise Unavailable('Resposta NVIDIA inválida; sem troca de provedor.')
+            if not isinstance(content, str) or not content.strip():
+                raise Unavailable('Resposta NVIDIA inválida; sem troca de provedor.')
+            return content
         return codex(text)
 
 
@@ -361,18 +417,27 @@ def server(provider, port=8765, estado_local=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('modo', choices=['ollama','openrouter','codex','offline'])
-    parser.add_argument('--modelo', choices=MODELS, default=MODELS[1])
+    parser.add_argument('modo', choices=['ollama','openrouter','codex','offline','nvidia'])
+    parser.add_argument('--modelo')
     parser.add_argument('--estado-local', action='store_true')
     args = parser.parse_args()
-    if args.estado_local and args.modo != 'offline':
-        parser.error('--estado-local só está disponível com offline.')
     key = None
+    if args.modo == 'nvidia':
+        if os.getenv('NVIDIA_TRIAL_CONFIRMED') != '1':
+            parser.error('Confirme endpoint gratuito e conta NVIDIA com NVIDIA_TRIAL_CONFIRMED=1.')
+        key = os.getenv('NVIDIA_API_KEY')
+        if not key:
+            parser.error('Configure NVIDIA_API_KEY no ambiente local.')
+        if any(ord(char) < 33 or ord(char) == 127 for char in key):
+            parser.error('NVIDIA_API_KEY inválida; remova espaços ou caracteres de controle.')
     if args.modo == 'openrouter':
         key = os.getenv('OPENROUTER_API_KEY') or getpass.getpass('Chave OpenRouter (oculta): ').strip()
         if not key:
             parser.error('Informe a chave.')
-    provider = Provider(args.modo, args.modelo, key)
+    try:
+        provider = Provider(args.modo, args.modelo, key)
+    except ValueError as exc:
+        parser.error(str(exc))
     estado_local = Path.home()/'.local/share/sagi/estado.sqlite3' if args.estado_local else None
     with server(provider, estado_local=estado_local) as http:
         print('Sagi em http://127.0.0.1:8765 ·', provider.label, '· Ctrl+C para sair.')
