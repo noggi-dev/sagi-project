@@ -1,4 +1,5 @@
 import json, threading, unittest, http.client, sys
+from contextlib import closing
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -72,7 +73,7 @@ class Bridge(unittest.TestCase):
             self.assertEqual(share.stat().st_mode & 0o777, 0o755)
             self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 self.assertEqual(db.execute('SELECT inicializacoes FROM estado').fetchone()[0], 2)
             disabled = sagi.server(sagi.Provider('offline'), 0)
             self.assertIsNone(disabled.startup_count)
@@ -82,14 +83,14 @@ class Bridge(unittest.TestCase):
             with self.assertRaises(OSError):
                 sagi.server(sagi.Provider('offline'), occupied.server_port, estado_local=path)
             occupied.server_close()
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 self.assertEqual(db.execute('SELECT inicializacoes FROM estado').fetchone()[0], 3)
             empty = share/'sagi/empty.sqlite3'
             empty.touch(mode=0o600)
             with self.assertRaises(OSError):
                 sagi.increment_startup(empty)
             foreign = share/'sagi/foreign.sqlite3'
-            with sqlite3.connect(foreign) as db:
+            with closing(sqlite3.connect(foreign)) as db, db:
                 db.execute('CREATE TABLE estado (id INTEGER PRIMARY KEY, inicializacoes INTEGER)')
             foreign.chmod(0o600)
             original = foreign.read_bytes()

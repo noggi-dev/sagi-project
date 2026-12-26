@@ -1,5 +1,6 @@
 """Sagi 0.3. Ponte local de texto, um provedor por processo. Python 3.10+."""
 import argparse
+from contextlib import closing, contextmanager
 import getpass
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -104,6 +106,57 @@ class Provider:
         return codex(text)
 
 
+def normalize_battery_status(value):
+    return {'charging': 'charging', 'discharging': 'discharging', 'full': 'full',
+            'not charging': 'not_charging', 'not_charging': 'not_charging'}.get(
+                str(value).strip().lower())
+
+
+def elapsed_clock():
+    clock = getattr(time, 'CLOCK_BOOTTIME', None)
+    return time.clock_gettime(clock) if clock is not None else time.monotonic()
+
+
+def current_process_metrics(started):
+    uptime = elapsed_clock() - started
+    cpu = time.process_time()
+    rss = None
+    try:
+        for line in Path('/proc/self/status').read_text(encoding='ascii').splitlines():
+            if line.startswith('VmRSS:'):
+                rss = int(line.split()[1])
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    return uptime, cpu, rss
+
+
+def read_metrics(started):
+    uptime, cpu, rss = current_process_metrics(started)
+    battery = (None, None, None)
+    executable = Path('/data/data/com.termux/files/usr/bin/termux-battery-status')
+    if executable.is_file():
+        try:
+            child = subprocess.Popen([str(executable)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
+            try:
+                stdout, _ = child.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, 9)
+                child.communicate()
+                raise
+            if child.returncode:
+                raise subprocess.CalledProcessError(child.returncode, str(executable))
+            data = json.loads(stdout)
+            pct, temp = data.get('percentage'), data.get('temperature')
+            battery = (pct if type(pct) is int and 0 <= pct <= 100 else None,
+                       temp if type(temp) in (int, float) and -40 <= temp <= 100 else None,
+                       normalize_battery_status(data.get('status')))
+        except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+            pass
+    return uptime, cpu, rss, *battery
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -130,6 +183,22 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') in self.server.hosts
 
     def do_GET(self):
+        if self.path == '/metrics' and self.server.startup_count is not None:
+            origin = self.headers.get('Origin')
+            if (not self.local() or self.headers.get('X-Sagi') != self.server.session
+                    or (origin is not None and origin != 'http://' + self.headers.get('Host', ''))):
+                return self.send_data(403, {'error': 'Acesso local recusado.'})
+            try:
+                uptime, cpu, rss = current_process_metrics(self.server.started)
+                with open_state(self.server) as db:
+                    rows = db.execute('SELECT at, start, uptime_s, cpu_s, rss_kib, battery_pct, temp_c, status '
+                                      'FROM metric_samples ORDER BY rowid DESC LIMIT 288').fetchall()
+                return self.send_data(200, {'uptime_s': uptime, 'cpu_s': cpu, 'rss_kib': rss,
+                    'history_ok': True, 'samples': [dict(zip(('at', 'start', 'uptime_s', 'cpu_s',
+                    'rss_kib', 'battery_pct', 'temp_c', 'status'), row)) for row in rows]})
+            except (OSError, sqlite3.Error, ValueError):
+                return self.send_data(200, {'uptime_s': current_process_metrics(self.server.started)[0],
+                    'cpu_s': time.process_time(), 'rss_kib': None, 'history_ok': False, 'samples': []})
         if not self.local() or self.path not in ('/', '/index.html'):
             return self.send_data(404, {})
         self.send_data(200, self.server.page, 'text/html')
@@ -171,6 +240,62 @@ class Handler(BaseHTTPRequestHandler):
 STATE_APPLICATION_ID = 0x53414749
 
 
+@contextmanager
+def open_state(http):
+    info = http.state_path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+            or (info.st_dev, info.st_ino) != http.state_identity):
+        raise OSError('Banco de estado local foi removido ou trocado.')
+    if info.st_mode & 0o077:
+        raise OSError('Banco de estado local deve ser privado.')
+    uri = http.state_path.resolve().as_uri() + '?mode=rw'
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.2)) as db:
+        latest = http.state_path.lstat()
+        if (latest.st_dev, latest.st_ino) != http.state_identity:
+            raise OSError('Banco de estado local foi removido ou trocado.')
+        if latest.st_mode & 0o077:
+            raise OSError('Banco de estado local deve ser privado.')
+        if db.execute('PRAGMA application_id').fetchone()[0] != STATE_APPLICATION_ID:
+            raise OSError('Banco existente não pertence à Sagi.')
+        with db:
+            yield db
+
+
+def collect_sample(http):
+    try:
+        uptime, cpu, rss, battery, temp, status = read_metrics(http.started)
+        with open_state(http) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS metric_samples ('
+                       'at INTEGER NOT NULL, start INTEGER NOT NULL, uptime_s REAL NOT NULL, '
+                       'cpu_s REAL NOT NULL, rss_kib INTEGER, battery_pct INTEGER, temp_c REAL, status TEXT)')
+            db.execute('INSERT INTO metric_samples (at, start, uptime_s, cpu_s, rss_kib, battery_pct, temp_c, status) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                       (int(time.time()), http.startup_count, uptime, cpu, rss, battery, temp, status))
+            db.execute('DELETE FROM metric_samples WHERE rowid NOT IN '
+                       '(SELECT rowid FROM metric_samples ORDER BY rowid DESC LIMIT 288)')
+        return True
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return False
+
+
+def scheduled_sample(http):
+    if http.sample_lock.acquire(False):
+        def run():
+            try:
+                collect_sample(http)
+            finally:
+                http.sample_lock.release()
+        threading.Thread(target=run, daemon=True).start()
+
+
+class LocalMetricsHTTPServer(ThreadingHTTPServer):
+    def service_actions(self):
+        now = elapsed_clock()
+        if now >= self.metrics_next:
+            scheduled_sample(self)
+            self.metrics_next = now + 300
+
+
 def increment_startup(path):
     path = Path(path)
     for directory in (path.parent.parent.parent, path.parent.parent, path.parent):
@@ -190,8 +315,7 @@ def increment_startup(path):
             raise OSError('Banco de estado local inseguro.')
         if info.st_mode & 0o077 or info.st_size == 0:
             raise OSError('Banco de estado local vazio ou não privado.')
-    connection = sqlite3.connect(path)
-    try:
+    with closing(sqlite3.connect(path)) as connection, connection:
         app_id = connection.execute('PRAGMA application_id').fetchone()[0]
         if created:
             connection.execute('PRAGMA application_id = ' + str(STATE_APPLICATION_ID))
@@ -199,20 +323,26 @@ def increment_startup(path):
             raise OSError('Banco existente não pertence à Sagi.')
         connection.execute('CREATE TABLE IF NOT EXISTS estado (id INTEGER PRIMARY KEY CHECK (id = 1), inicializacoes INTEGER NOT NULL)')
         connection.execute('INSERT INTO estado (id, inicializacoes) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET inicializacoes = inicializacoes + 1')
-        connection.commit()
         return connection.execute('SELECT inicializacoes FROM estado WHERE id = 1').fetchone()[0]
-    finally:
-        connection.close()
 
 
 def server(provider, port=8765, estado_local=None):
     template = (ROOT/'index.html').read_text(encoding='utf-8')
-    http = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server_type = LocalMetricsHTTPServer if estado_local else ThreadingHTTPServer
+    http = server_type(('127.0.0.1', port), Handler)
     try:
         http.startup_count = increment_startup(estado_local) if estado_local else None
     except BaseException:
         http.server_close()
         raise
+    http.state_path = Path(estado_local) if estado_local else None
+    http.started = elapsed_clock()
+    if http.startup_count is not None:
+        http.metrics_next = http.started + 300
+        http.sample_lock = threading.Lock()
+        info = http.state_path.lstat()
+        http.state_identity = info.st_dev, info.st_ino
+        scheduled_sample(http)
     http.hosts = {f'{h}:{http.server_port}' for h in ('localhost', '127.0.0.1')}
     http.provider, http.gate = provider, threading.Lock()
     http.session = secrets.token_hex(20)
@@ -220,6 +350,8 @@ def server(provider, port=8765, estado_local=None):
                                  'const backend='+json.dumps(provider.label)+';').replace(
                                      "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'")
     if http.startup_count is not None:
+        http.page = http.page.replace('const monitoring=false; // SAGI_METRICS',
+                                      'const monitoring=true;')
         http.page = http.page.replace("$('server').textContent='Página servida localmente';",
                                       "$('server').textContent=" + json.dumps(
                                           'Página servida localmente · inicializações: ' + str(http.startup_count), ensure_ascii=False) + ';')
