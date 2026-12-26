@@ -5,8 +5,13 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Provedor NVIDIA selecionável explicitamente para avaliação conversacional interna, com modelo configurável, confirmação da conta trial e chave mantida no ambiente privado do backend; sem fallback automático.
+- Estados e transições de presença `idle`, `happy`, `curious`, `listening`, `thinking`, `responding`, `surprised`, `sleep`, `disconnected` e `hidden`, com pausa por página oculta e respeito a movimento reduzido.
+- Guia NVIDIA com comparação documental, trial, limites, privacidade, setup e recuperação; documentação de privacidade, referência Capri sem reutilização e estados do avatar.
+- Teste de navegador real com provider e voz simulados: seis rotas/viewports, sono/despertar, métricas, erros, cancelamento, gestos, movimento reduzido, reinício de sessão e `file://`; visibilidade oculta emulada, sem tela apagada real. Não houve chamadas à API NVIDIA real.
+- Testes simulados do provedor NVIDIA, da opção `--estado-local` em modos diferentes, falhas 401/403/429/5xx, cancelamento e respostas. Não houve chamadas à API real.
 - Monitoramento local opcional com `/metrics` autenticado por sessão, amostragem periódica e histórico limitado; estado e dados permanecem locais.
-- Modo offline local sem chave ou modelo, com perguntas livres respondendo HTTP 503 sem transporte externo; script Termux de boot local reversível e contador SQLite privado, opcional fora do boot.
+- Modo offline local sem chave ou modelo, com perguntas livres respondendo HTTP 503 sem transporte externo; script Termux de boot local reversível e contador SQLite privado.
 - Script de homelab local temporário e independente, com verificação, health check restrito a loopback, atualização e recuperação.
 - Instruções Android, diagnóstico e reversão do homelab; testes locais sem dispositivo ou `pkg` real.
 - Diagnóstico local, somente leitura, de hardware autorizado M8_4G e medições de referência.
@@ -14,9 +19,11 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
-- README público reestruturado em pt-BR, com galeria, teste offline sem servidor e orientação de uso seguro.
+- `--estado-local` aceita acompanhar qualquer modo, sem mudar provedor nem modo offline do boot.
+- README registra preferência por testes conversacionais via NVIDIA sem prometer gratuidade de produção e preserva imagens e fluxo offline.
+- Falha upstream NVIDIA 403 retorna HTTP 503 à interface como indisponibilidade do provedor; HTTP 403 da interface indica sessão local reiniciada, recuperável ao recarregar sem reiniciar o processo. Cancelamento local não promete cancelamento upstream.
 - Teste de despertar aguarda o fim da piscada natural antes de validar abertura dos olhos e confirma estado adormecido.
-- Documentação Android atualizada com instalações manuais confirmadas, falhas ADB de causa desconhecida, cópia privada verificada e limites de validação.
+- Documentação Android atualizada com instalações manuais confirmadas, falhas ADB históricas de causa desconhecida, cópia privada verificada e limites de validação.
 - Documentada evidência medida da Fase 3 em [arquitetura](docs/architecture.md#fase-3), com reboot automático confirmado e teste de recarga sem cabo relatado pelo usuário; autonomia e repouso ainda pendentes.
 
 ## [0.3.0] - 2026-12-25

@@ -9,11 +9,11 @@
 
 ## Fluxo e limites
 
-O navegador envia pergunta ao servidor local. O processo encaminha para um provedor configurado e retorna resposta para legenda. Não há histórico persistente, troca automática de provedor, voz sintetizada, acesso a arquivos do aparelho ou controle remoto. Reconhecimento de voz do navegador pode enviar áudio a serviço externo.
+O navegador envia somente pergunta atual ao servidor local. O processo encaminha-a junto à persona para provedor configurado e retorna resposta para legenda; turnos anteriores não são incluídos, portanto não há memória de conversa. Não há histórico persistente, troca automática de provedor, voz sintetizada, acesso a arquivos do aparelho ou controle remoto. Reconhecimento de voz do navegador pode enviar áudio a serviço externo.
 
-A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Cada provedor deve ser iniciado explicitamente; falha não autoriza migração automática nem cobrança.
+NVIDIA só funciona por seleção explícita para avaliação conversacional interna. O endpoint trial não é promessa de gratuidade de produção. O modelo é configurável; chave fica no ambiente privado do backend, nunca no navegador, tablet como cliente, Git ou logs. Veja [NVIDIA](nvidia.md) e [privacidade](privacy.md). A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Cada provedor deve ser iniciado explicitamente; falha não autoriza migração automática nem cobrança.
 
-Com `python -I -B sagi.py offline --estado-local`, o banco SQLite privado guarda contador e até 288 amostras circulares. `/metrics` é loopback e exige cabeçalho de sessão; painel consulta a cada 30 s enquanto visível e exibe até 12 registros. A amostragem tenta ocorrer a cada 300 s, sujeita ao Android. CPU acumulada e RSS medem o processo Python, não o tablet; bateria/temperatura dependem do Termux:API. Lacunas não comprovam queda nem autonomia. Não há conta, nuvem ou persistência de conversas. O modo offline usa `termux-battery-status` para leitura de bateria quando disponível. Sem a flag, métricas não são coletadas e banco existente não é apagado. Banco fica em `~/.local/share/sagi/estado.sqlite3`, com diretório modo 700 e arquivo modo 600; arquivo vazio ou sem `application_id` Sagi é recusado sem sobrescrita. Procedimento e reversão em [instalação](installation.md#sagi-local-offline-no-termux).
+Com qualquer modo e `--estado-local` (por exemplo, `python -I -B sagi.py offline --estado-local`), o banco SQLite privado guarda contador e até 288 amostras circulares. `/metrics` é loopback e exige cabeçalho de sessão; painel consulta a cada 30 s enquanto visível e exibe até 12 registros. A amostragem tenta ocorrer a cada 300 s, sujeita ao Android. CPU acumulada e RSS medem o processo Python, não o tablet; bateria/temperatura dependem do Termux:API. Lacunas não comprovam queda nem autonomia. Não há conta, nuvem ou persistência de conversas. O modo offline usa `termux-battery-status` para leitura de bateria quando disponível. Sem a flag, métricas não são coletadas e banco existente não é apagado. A flag não muda modo, provedor nem fluxo de boot; o boot continua offline. Banco fica em `~/.local/share/sagi/estado.sqlite3`, com diretório modo 700 e arquivo modo 600; arquivo vazio ou sem `application_id` Sagi é recusado sem sobrescrita. Procedimento e reversão em [instalação](installation.md#sagi-local-offline-no-termux).
 
 ## Decisões e operação
 
@@ -25,6 +25,8 @@ Para reverter uma execução local, encerre o processo com Ctrl+C e feche a pág
 
 ## Fase 3
 
+Em 26/12/2026, `node testes/browser.cjs` passou em seis rotas (`/` e `/index.html`) nos viewports 1366×900, 800×1280 e 390×844. Cobriu indicador de voz com microfone simulado no DOM, relógio isolado de sono/despertar, métricas locais reais e cenários vazio/falha/recuperação, erros simulados sem troca de provedor, cancelamento Escape com atraso, gestos via mouse/pointer, movimento reduzido estático, reinício de sessão na mesma porta com 403 e recarga, e modo offline `file://`. Visibilidade oculta foi emulada; não equivale a tela apagada. Esse teste não mede desempenho físico nem chama API real. Cópia offline privada de prévia autorizada na porta 8767 não foi implantada; 8765, banco e inicializador foram preservados.
+
 Primeira cópia privada `~/sagi-7057b9cbb4` rodou no Termux/Android 13 offline, sem banco e sem túnel. No Chrome do M8_4G, deslize abriu painel, Sagi no canto e toque retornou; digitar `abrir painel` funcionou. Pergunta livre sem modelo deu erro controlado. Toque duplo simulado expirou; dois toques nativos Android confirmaram `document.fullscreenElement === true`. Voz real não validada.
 
 Sagi ficou visível aos 123 s. Rotina de animação marcou 20 fps numa amostra; isso não mede quadros do display. Python aos 12 s: RSS 27208 KiB. Aos 9 min 24 s: RSS 7152 KiB e CPU acumulada 1 s. Chrome principal aos 9 min 12 s: RSS 170576 KiB e CPU 45 s, sem subprocessos. `MemAvailable` caiu de 719568 para 568316 KiB. Bateria USB: 23%, temperaturas 39,8 °C e 40,9 °C em duas amostras. Não inferir autonomia nem atribuir todo consumo à Sagi.
@@ -33,8 +35,12 @@ Após medições, SQLite e Termux:Boot foram ativados na pasta privada real `~/s
 
 A validação física do monitoramento e as medições de 26/12/2026 estão em [hardware](hardware.md#validação-física-do-monitoramento). Implantação e reversão estão em [instalação](installation.md#sagi-local-offline-no-termux).
 
+## Evidência automatizada desta revisão
+
+`node testes/fluxo.cjs` executa interface com relógio, eventos e respostas simulados. A suíte Python usa integrações simuladas; nenhum pedido foi enviado à API real. Estes testes rodam no notebook e não validam tablet. `testes/browser.cjs` é uma verificação separada em navegador no notebook; está em execução nesta revisão, portanto resultado ainda não confirmado. Não afirmar conclusão de navegador nem validação física do tablet.
+
 ## Próximos passos
 
-Voz real e provedores reais não foram validados. Resfriar o tablet fora de carga antes de ensaios longos; medir autonomia sem cabo e consumo em repouso. A coleta de 25/12 antes de desconectar USB registrou bateria 23%, 42,8 °C, status térmico Android 0, Python RSS 6832 KiB e CPU acumulada 1 s após 12 min 23 s. Não atribuir todo aquecimento à Sagi. Termux:Boot inicia somente o servidor: abra `http://127.0.0.1:8765/` manualmente no Chrome e dê dois toques para tela cheia.
+Provedores reais não foram validados nesta revisão; API NVIDIA, latência e qualidade PT-BR não foram testadas. Voz real também não foi validada. Resfriar o tablet fora de carga antes de ensaios longos; medir autonomia sem cabo e consumo em repouso. A coleta de 25/12 antes de desconectar USB registrou bateria 23%, 42,8 °C, status térmico Android 0, Python RSS 6832 KiB e CPU acumulada 1 s após 12 min 23 s. Não atribuir todo aquecimento à Sagi. Termux:Boot inicia somente o servidor: abra `http://127.0.0.1:8765/` manualmente no Chrome e dê dois toques para tela cheia.
 
-Chromium Playwright desktop 1366x768 e móvel emulado 390x844 também verificaram `file`, `/`, `/index.html`, abertura, comandos, resposta fictícia e erro sem cota; testes simulados não substituem validação física.
+Registros anteriores dizem que Chromium Playwright desktop 1366x768 e móvel emulado 390x844 verificaram `file`, `/`, `/index.html`, abertura, comandos, resposta fictícia e erro sem cota; testes simulados não substituem validação física.

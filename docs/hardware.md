@@ -50,6 +50,12 @@ Chromium no notebook passou em 1366×768, 390×844, 320×568 e 533×725: `file`,
 
 Na Fase 3 de 25/12/2026, Python RSS foi 27208 KiB aos 12 s; aos 9 min 24 s, 7152 KiB e 1 s de CPU acumulada. Processo principal Chrome aos 9 min 12 s: 170576 KiB RSS e 45 s de CPU, sem subprocessos. `MemAvailable` caiu de 719568 para 568316 KiB. Bateria USB marcou 23%, com temperaturas 39,8 °C e 40,9 °C em duas amostras. Não são medidas de autonomia nem atribuem consumo total à Sagi. Rotina de animação registrou 20 fps numa amostra, não quadros do display. Mais contexto em [Fase 3](architecture.md#fase-3).
 
+## Diagnóstico autorizado posterior
+
+Em 26/12/2026, nova sessão ADB autorizada encontrou dispositivo conectado. Diagnóstico somente leitura reportou bateria em 65%, temperatura de 34,5 °C e memória disponível de 646888 KiB (total 1850784 KiB). São leituras instantâneas de hardware; não medem CPU, Chrome, memória de processo, fluidez nem comportamento com tela apagada nesta revisão.
+
+Foi autorizada cópia offline privada para prévia na porta 8767, preservando a instância da porta 8765, banco e inicializador de boot. Deploy não foi realizado: foco/prontidão do terminal não foram confirmados e NotificationShade/tela preta bloquearam a tentativa. Nenhuma conclusão sobre instalação ou execução dessa cópia; ver [instalação](installation.md).
+
 ## Reversão
 
 Nenhuma alteração de configuração ou instalação é feita; não há reversão necessária. Para encerrar o acesso USB, desconecte o cabo e desative a depuração USB nas opções do desenvolvedor.

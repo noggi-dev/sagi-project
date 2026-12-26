@@ -24,7 +24,7 @@ Para ver as métricas do servidor, execute o comando abaixo na raiz do projeto c
 python3 -I -B sagi.py offline --estado-local
 ```
 
-Abra <http://127.0.0.1:8765/> no mesmo aparelho. Esse modo mantém contador e amostras em SQLite privado; não usa modelo nem envia perguntas à rede. Pressione `Ctrl+C` no terminal para parar. Sem a opção `--estado-local`, o modo offline não ativa monitoramento.
+Abra <http://127.0.0.1:8765/> no mesmo aparelho. Esse modo mantém contador e amostras em SQLite privado; não usa modelo nem envia perguntas à rede. Pressione `Ctrl+C` no terminal para parar. A opção `--estado-local` habilita monitoramento local com qualquer modo, sem alterar o provedor escolhido; sem ela, monitoramento fica desligado.
 
 ## Gestos, teclado e comandos
 
@@ -36,6 +36,10 @@ Abra <http://127.0.0.1:8765/> no mesmo aparelho. Esse modo mantém contador e am
 - Segure por 0,6 segundo: inicia o fluxo de voz, se o navegador oferecer suporte.
 
 Comandos locais incluem `abrir painel`, `voltar`, `dorme` e `acorda`. Eles não exigem modelo. A voz é opcional: na primeira tentativa, a tela pede consentimento antes de abrir o microfone. O reconhecimento de fala do navegador pode enviar áudio a um serviço externo, mesmo com Ollama local. Se concordar, segure novamente em até 12 segundos. Prefira digitar para manter o áudio no aparelho.
+
+## NVIDIA e privacidade
+
+Preferimos NVIDIA para testes conversacionais explícitos, sujeitos à conta trial e sem promessa de gratuidade de produção; isso não altera o boot offline. Consulte [NVIDIA](docs/nvidia.md), [privacidade](docs/privacy.md) e [estados do personagem](docs/01-personagem.md).
 
 ## Arquitetura e privacidade
 
@@ -52,8 +56,9 @@ Comandos locais incluem `abrir painel`, `voltar`, `dorme` e `acorda`. Eles não 
 | OpenRouter | `python3 sagi.py openrouter` | Python 3.10+, internet e chave OpenRouter digitada no prompt ou em `OPENROUTER_API_KEY`. Usa `openrouter/free`; disponibilidade e cotas variam. |
 | Ollama | `python3 sagi.py ollama` | Python 3.10+, Ollama na mesma máquina, com o modelo padrão `qwen3:1.7b` já baixado. Para usar o modelo menor, acrescente `--modelo qwen3:0.6b`. |
 | Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado, terminal interativo e confirmação de cada envio. |
+| NVIDIA (avaliação interna explícita) | `python3 -I -B sagi.py nvidia --estado-local` | Conta e termos trial confirmados, internet e `NVIDIA_API_KEY` privada no ambiente. |
 
-A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Para trocar de modo, encerre o processo, inicie o comando escolhido e recarregue a página. OpenRouter e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. Não compartilhe chaves pelo navegador, em commits ou em capturas de tela.
+A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Para trocar de modo, encerre o processo, inicie o comando escolhido e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves pelo navegador, em commits ou em capturas de tela.
 
 ## Android e uso no tablet
 
@@ -100,9 +105,9 @@ node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-Os testes simulam gestos, reconhecimento de voz e respostas de provedores. Também verificam o servidor HTTP local, a persistência, os limites do histórico e os scripts de manutenção. Não precisam de chaves nem consomem créditos.
+Os testes simulam gestos, reconhecimento de voz e respostas de provedores. Também verificam o servidor HTTP local, a persistência, os limites do histórico e os scripts de manutenção. Não precisam de chaves nem consomem créditos. A verificação de navegador é opcional: configure `PLAYWRIGHT_PATH` para um `playwright-core` existente e `CHROMIUM_PATH` para Chromium existente, então execute `node testes/browser.cjs`; não há dependência nova obrigatória. Sem esses binários, os testes principais não comprovam navegador real.
 
-O M8_4G tem 2 GB de RAM e 32 GB de armazenamento. No aparelho foram validados painel, toque, digitação, erro offline, tela cheia por toque duplo e início do servidor após reinicialização autorizada. A recarga sem cabo foi relatada pelo usuário. Consulte [medições físicas e limites](docs/hardware.md#validação-física-do-monitoramento) e [Fase 3](docs/architecture.md#fase-3). Autonomia, repouso prolongado, operação estável de longo prazo e voz real seguem pendentes. Chromium desktop e móvel emulado foram verificados; testes simulados não substituem execução em aparelho ou uso real de provedores.
+O M8_4G tem 2 GB de RAM e 32 GB de armazenamento. Consulte [medições físicas e limites](docs/hardware.md#validação-física-do-monitoramento) e [Fase 3](docs/architecture.md#fase-3). Autonomia, repouso prolongado, operação estável de longo prazo, API real e voz real seguem pendentes. A verificação de navegador é opcional e depende das instalações existentes; testes simulados não substituem execução em aparelho ou uso real de provedores.
 
 ## Guias e código
 

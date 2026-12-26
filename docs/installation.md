@@ -64,7 +64,7 @@ Para atualização, transfira outra cópia para um nome privado novo e confira s
 
 ## Sagi local offline no Termux
 
-A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco e sem túnel. Depois das medições, a pasta privada real ativa foi `~/sagi-5e2208da37`; ZIP conferido e arquivos `index.html`, `sagi.py` e `tablet.sh` confirmados. `sagi-offline-nova` abaixo é somente um nome de exemplo para futuras cópias. Não use `cp` nem extraia sobre destino existente: crie pasta privada nova e recuse colisões.
+A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco e sem túnel. A cópia privada `~/sagi-5e2208da37` foi anterior; `~/sagi-98bfc22` é a cópia mais recente confirmada nesta documentação, com ZIP conferido e arquivos `index.html`, `sagi.py` e `tablet.sh`. `sagi-offline-nova` abaixo é somente um nome de exemplo para futuras cópias. Em nova sessão de 26/12/2026, ADB autorizado mostrou dispositivo conectado e diagnóstico somente leitura reportou bateria 65%, temperatura 34,5 °C e memória disponível 646888 KiB de 1850784 KiB. Foi autorizada cópia offline privada para prévia em 8767, preservando 8765, banco e inicializador; deploy não ocorreu, pois foco/prontidão do terminal não foram confirmados e NotificationShade/tela preta bloquearam a tentativa. Não declarar a cópia instalada ou em execução. API NVIDIA e novas medições de CPU, Chrome, memória de processo, fluidez ou tela apagada não foram feitas; medições antigas não se extrapolam. Não use `cp` nem extraia sobre destino existente: crie pasta privada nova e recuse colisões.
 
 No notebook, gere pacote com exatamente três arquivos na raiz:
 
@@ -82,7 +82,7 @@ A cópia real atual é `~/sagi-98bfc22`; `~/sagi-5e2208da37` é a versão anteri
 
 ### Operação e reversão
 
-O arquivo `~/.termux/boot/90-sagi` executa `~/sagi-98bfc22/sagi.py` com `offline --estado-local`. O Termux:Boot inicia somente o servidor. Abra `http://127.0.0.1:8765/` no Chrome e toque duas vezes para tela cheia. Deslize para cima para ver o histórico. Perguntas livres sem modelo recebem HTTP 503. O modo local usa `termux-battery-status` quando disponível e não grava conversas.
+O arquivo `~/.termux/boot/90-sagi` executa `~/sagi-98bfc22/sagi.py` com `offline --estado-local`. Este script continua configurado para iniciar offline. `--estado-local` também pode acompanhar modo escolhido manualmente, sem alterar o modo. Trocar o inicializador para provedor remoto exigiria mudança manual autorizada e revisão de privacidade, fora do escopo desta revisão. O Termux:Boot inicia somente o servidor. Abra `http://127.0.0.1:8765/` no Chrome e toque duas vezes para tela cheia. Deslize para cima para ver o histórico. Perguntas livres sem modelo recebem HTTP 503. O modo local usa `termux-battery-status` quando disponível e não grava conversas.
 
 Para iniciar manualmente uma instância parada, execute `sh ~/.termux/boot/90-sagi`. Não abra outra se a página já responde. Se o processo estiver no seu terminal, Ctrl+C o encerra. Para um processo iniciado em segundo plano, identifique no Termux o PID cujo comando contém a pasta exata da Sagi e use `kill -TERM PID` substituindo PID pelo número conferido. Nunca encerre todos os processos Python.
 
@@ -95,7 +95,7 @@ Para voltar à versão anterior sem apagar dados:
 
 Se houver erro de integridade, pare o servidor e preserve o banco e eventuais arquivos auxiliares em uma pasta privada nova. Não sobrescreva o original nem restaure automaticamente uma cópia antiga. Enquanto investiga, use `python -I -B "$HOME/sagi-98bfc22/sagi.py" offline` sem a opção de estado. Isso não altera o próximo boot.
 
-Veja [arquitetura](architecture.md#fluxo-e-limites) e [medições no aparelho](hardware.md#validação-física-do-monitoramento).
+Veja [NVIDIA](nvidia.md) para configuração manual sem alterar boot e [arquitetura](architecture.md#fluxo-e-limites) e [medições no aparelho](hardware.md#validação-física-do-monitoramento).
 
 ## Reversão
 
