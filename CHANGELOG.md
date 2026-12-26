@@ -14,6 +14,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
+- README público reestruturado em pt-BR, com galeria, teste offline sem servidor e orientação de uso seguro.
 - Teste de despertar aguarda o fim da piscada natural antes de validar abertura dos olhos e confirma estado adormecido.
 - Documentação Android atualizada com instalações manuais confirmadas, falhas ADB de causa desconhecida, cópia privada verificada e limites de validação.
 - Documentada evidência medida da Fase 3 em [arquitetura](docs/architecture.md#fase-3), com reboot automático confirmado e teste de recarga sem cabo relatado pelo usuário; autonomia e repouso ainda pendentes.

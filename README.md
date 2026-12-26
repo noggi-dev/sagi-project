@@ -1,61 +1,122 @@
 # Sagi · Projeto Sagitário
 
-Sagi é companhia pessoal de IA com avatar digital expressivo. O modo offline funciona sem conta, chave, rede ou modelo: oferece animação, gestos e comandos locais; perguntas livres retornam erro controlado. Conversa com provedores requer configuração explícita. Integração entre dispositivos continua plano futuro.
+Sagi é uma companhia digital experimental com avatar geométrico animado. A interface roda no navegador; gestos e comandos básicos funcionam sem conta, rede, chave ou modelo. Para conversar com um modelo, inicie o servidor Python no próprio aparelho e escolha um provedor. O tablet pode funcionar com o notebook desligado.
 
-![Sagi com olhos assimétricos, rosto de polígonos e flecha de Sagitário](arte/sagi.png)
+## Veja a Sagi
 
-## Começar
+As capturas abaixo mostram a tela inicial, a abertura do painel por comando e a interface compacta no painel. Clique em qualquer imagem para vê-la em tamanho original.
 
-Para abrir offline, sem servidor, execute `xdg-open index.html` no Linux ou abra o arquivo `index.html` diretamente no navegador. Os comandos “abrir painel”, “volta”, “dorme” e “acorda” funcionam sem modelo. Para conversar com um modelo, execute a ponte no aparelho escolhido e abra `http://127.0.0.1:8765` no mesmo aparelho:
+<p align="center">
+  <a href="docs/imagens/sagi.png"><img src="docs/imagens/sagi.png" width="32%" alt="Sagi geométrica em tela cheia, com olhos assimétricos e flecha de Sagitário"></a>
+  <a href="docs/imagens/comando.png"><img src="docs/imagens/comando.png" width="32%" alt="Campo de texto da Sagi com o comando para abrir o painel"></a>
+  <a href="docs/imagens/homelab.png"><img src="docs/imagens/homelab.png" width="32%" alt="Painel local aberto com a Sagi compacta no canto"></a>
+</p>
 
-| Modo | Comando | Requisitos |
+As capturas foram feitas em Chromium. Os dados do painel mostrados na galeria são simulados e servem apenas para ilustrar a aparência; não são medições reais.
+
+## Teste em um minuto
+
+Baixe e extraia o ZIP do projeto em **Code > Download ZIP** ou use uma cópia local do repositório. Abra o arquivo [`index.html`](index.html) dessa pasta no navegador. Não precisa instalar nada, iniciar servidor, conectar à rede ou configurar modelo. Deslize para a esquerda (ou pressione `/`), digite `abrir painel` e pressione `Enter`. Toque na Sagi compacta para voltar.
+
+Para ver as métricas do servidor, execute o comando abaixo na raiz do projeto com Python 3.10 ou mais recente:
+
+```bash
+python3 -I -B sagi.py offline --estado-local
+```
+
+Abra <http://127.0.0.1:8765/> no mesmo aparelho. Esse modo mantém contador e amostras em SQLite privado; não usa modelo nem envia perguntas à rede. Pressione `Ctrl+C` no terminal para parar. Sem a opção `--estado-local`, o modo offline não ativa monitoramento.
+
+## Gestos, teclado e comandos
+
+- Toque ou mova o ponteiro: Sagi acompanha o movimento e pode piscar.
+- Toque duas vezes: tenta alternar tela cheia; o navegador pode bloquear.
+- Deslize para cima: abre o painel. Toque na Sagi compacta para voltar.
+- Deslize à esquerda ou pressione `/`: abre o campo de texto. `Enter` envia; `Esc` cancela.
+- `H`: alterna o painel. `V`: solicita voz. `Esc`: cancela a escuta.
+- Segure por 0,6 segundo: inicia o fluxo de voz, se o navegador oferecer suporte.
+
+Comandos locais incluem `abrir painel`, `voltar`, `dorme` e `acorda`. Eles não exigem modelo. A voz é opcional: na primeira tentativa, a tela pede consentimento antes de abrir o microfone. O reconhecimento de fala do navegador pode enviar áudio a um serviço externo, mesmo com Ollama local. Se concordar, segure novamente em até 12 segundos. Prefira digitar para manter o áudio no aparelho.
+
+## Arquitetura e privacidade
+
+![Diagrama do fluxo local entre navegador, ponte e provedor escolhido](docs/imagens/arquitetura.svg)
+
+`index.html` contém interface, animação e interações. `sagi.py` oferece uma ponte HTTP restrita a `127.0.0.1:8765`; ela recebe uma pergunta por vez e encaminha somente ao modo escolhido ao iniciar. A tela offline não precisa da ponte. O desenho SVG do avatar também está embutido no HTML.
+
+### Modos de execução
+
+| Modo | Comando | Pré-requisitos e fluxo |
 | --- | --- | --- |
-| Local offline (sem conta) | `python3 -I -B sagi.py offline` | Python 3.10+, sem rede, chave ou modelo; perguntas livres retornam HTTP 503 |
-| Monitor local | `python3 -I -B sagi.py offline --estado-local` | Python 3.10+ com SQLite; Termux:API para bateria e temperatura |
-| OpenRouter | `python3 sagi.py openrouter` | Python 3.10+, internet e chave configurada localmente |
-| Ollama | `python3 sagi.py ollama` | Python 3.10+ e Ollama acessível no Acer |
-| Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado e confirmação no terminal |
+| Offline sem estado | `python3 -I -B sagi.py offline` | Python 3.10+; sem rede, chave ou modelo; perguntas livres retornam HTTP 503. |
+| Offline com estado local | `python3 -I -B sagi.py offline --estado-local` | Python 3.10+; SQLite da biblioteca padrão; banco privado. Termux:API opcional para bateria e temperatura. |
+| OpenRouter | `python3 sagi.py openrouter` | Python 3.10+, internet e chave OpenRouter digitada no prompt ou em `OPENROUTER_API_KEY`. Usa `openrouter/free`; disponibilidade e cotas variam. |
+| Ollama | `python3 sagi.py ollama` | Python 3.10+, Ollama na mesma máquina, com o modelo padrão `qwen3:1.7b` já baixado. Para usar o modelo menor, acrescente `--modelo qwen3:0.6b`. |
+| Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado, terminal interativo e confirmação de cada envio. |
 
-A ponte usa a biblioteca padrão do Python. Não coloque chaves no código, HTML, histórico de shell ou Git. Consulte [docs/03-assistente.md](docs/03-assistente.md) antes de configurar um provedor.
+A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Para trocar de modo, encerre o processo, inicie o comando escolhido e recarregue a página. OpenRouter e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. Não compartilhe chaves pelo navegador, em commits ou em capturas de tela.
 
-Cada processo usa um único provedor e não troca de serviço ao falhar. Perguntas são independentes; conversas não são persistidas. `offline --estado-local` também habilita monitoramento opcional, local e sem conta ou nuvem. API `/metrics` exige sessão; coleta tenta ocorrer a cada 300 s, mantém até 288 amostras e painel mostra 12 mais recentes, atualizando a cada 30 s enquanto visível. CPU/RAM são do processo Python, não do tablet. Lacunas não provam queda nem autonomia. Sem a flag, monitoramento não inicia e dados existentes ficam preservados. Privacidade e reversão em [instalação Android](docs/installation.md#sagi-local-offline-no-termux).
+## Android e uso no tablet
 
-## Interações
+Use o [Termux](https://github.com/termux/termux-app#installation) para executar o servidor no tablet. Instale os complementos **do mesmo canal** e com a mesma assinatura. A configuração testada usa o F-Droid. O [Termux:Boot](https://github.com/termux/termux-boot) é opcional; se o instalar, **abra o Termux:Boot uma vez** para habilitar a inicialização automática.
 
-- Toque ou mova o dedo para piscar ou acompanhar o toque.
-- Toque duas vezes para alternar tela cheia, se permitido.
-- Deslize para cima para abrir painel; toque na Sagi no canto para voltar.
-- Deslize à esquerda ou pressione `/` para abrir texto; Enter envia e Esc cancela.
-- Segure por 0,6 segundo para ativar voz. Na primeira vez, leia o aviso de consentimento; segure de novo somente se concordar.
-- `H` alterna painel, `V` ativa voz e Esc cancela escuta.
+Para montar o pacote no computador, a partir da raiz do repositório, use diretório temporário novo. O comando grava `index.html`, `sagi.py` e `tablet.sh` na raiz do ZIP, sem incluir a árvore do repositório:
 
-O navegador pode processar áudio em servidores externos ao usar reconhecimento de voz, inclusive no modo Ollama. Voz é opcional; prefira digitar para uma experiência local.
+```bash
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
+```
 
-## Testes
+1. Transfira o ZIP por USB ou por um canal de arquivos confiável. Compare o SHA-256 com o exibido no computador antes de extrair. Nunca extraia sobre uma instalação anterior.
+2. No Termux, execute `pkg install python unzip`. Extraia os três arquivos em uma pasta nova dentro de `$HOME` e entre nessa pasta. Consulte o [guia de instalação e reversão](docs/installation.md) para os detalhes da transferência.
+3. Para medir bateria e temperatura, instale também o aplicativo [Termux:API](https://f-droid.org/packages/com.termux.api/) e rode `pkg install termux-api` no Termux. Sem o complemento, esses campos ficam indisponíveis.
+4. Se quiser iniciar o servidor após reiniciar o Android, execute `bash tablet.sh ativar`. Esse comando configura o próximo início; não abre o navegador. Para desfazer, execute `bash tablet.sh desativar` na mesma pasta. Isso não encerra o processo atual.
+5. Para iniciar agora, se o servidor estiver parado, execute `python -I -B sagi.py offline --estado-local`. Abra <http://127.0.0.1:8765/> no Chrome. Toque duas vezes para alternar a tela cheia.
 
-Na raiz do projeto:
+### O que fica salvo
+
+O SQLite privado em `~/.local/share/sagi/estado.sqlite3` guarda o contador de inicializações e até 288 amostras de métricas. Não guarda conversas, gravações ou chaves. O servidor tenta coletar dados a cada cinco minutos, mesmo com o painel fechado. O Android pode suspender o processo; uma lacuna não comprova uma queda.
+
+O painel consulta `/metrics` com a sessão local a cada 30 segundos enquanto está visível. **Histórico de serviço** mostra as 12 amostras mais recentes. A memória e o tempo acumulado de CPU são do processo Python, não do tablet inteiro. Sem `--estado-local`, a coleta fica desligada e os dados existentes são preservados.
+
+## Homelab e diagnóstico
+
+O script `homelab.sh` permite testar o ambiente antes de instalar a Sagi. `bash scripts/homelab.sh verificar` checa Python, SQLite em memória e espaço. Em Termux, `instalar`, `atualizar` e `recuperar` gerenciam somente o script `sagi-homelab`; `iniciar` serve uma verificação de saúde em `http://127.0.0.1:8766/health`. Não expõe arquivos nem substitui a ponte da Sagi.
+
+Com o Android Debug Bridge (ADB) instalado, conecte o M8_4G por USB e autorize a depuração no tablet. `python3 scripts/diagnostico.py` consulta o aparelho em modo somente leitura. Não use root nem desative proteções Android. Em caso de erro, pare apenas o processo identificado; preserve banco e backup. O guia de diagnóstico descreve verificações e reversão.
+
+## Arte e evolução visual
+
+A interface usa SVG embutido no HTML. Estudos e etapas anteriores ficam em [`arte/`](arte/): [conceito inicial](arte/01-conceito.png), [expressões](arte/02-expressoes.png), [avatar digital](arte/03-avatar-digital.png) e [estudo vetorial](arte/03-avatar-digital.svg), além do [avatar geométrico vetorial](arte/04-avatar-geometrico.svg). A imagem abaixo é referência visual, não é carregada pela interface.
+
+<img src="arte/sagi.png" width="320" alt="Estudo do avatar geométrico da Sagi, com placas turquesa, olhos assimétricos e flecha de Sagitário">
+
+O conceito visual foi gerado com IA e redesenhado em SVG. Confira origem, atribuição e ressalvas antes de reutilizar artes. A licença MIT do código e da documentação não concede automaticamente direitos sobre imagens ou materiais de terceiros.
+
+## Testes e estado conhecido
+
+Na raiz, com Node.js e Python 3.10+ disponíveis, execute:
 
 ```bash
 node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-Os testes simulam eventos da interface e respostas da ponte; não usam créditos. Chromium desktop e móvel emulado verificaram `/` e `/index.html`, abertura, recarga, erro 503 e contador 1/2 com flag e ausente sem flag. Fase 3 física confirmou painel, toque, digitação, erro sem modelo e tela cheia por toque duplo nativo. Voz real não validada. Reboot via ADB validou inicialização automática do servidor; Chrome continua manual. Operador relatou recarga sem cabo com painel e contador 2, sem telemetria. Evidências e limites em [Fase 3](docs/architecture.md#fase-3).
+Os testes simulam gestos, reconhecimento de voz e respostas de provedores. Também verificam o servidor HTTP local, a persistência, os limites do histórico e os scripts de manutenção. Não precisam de chaves nem consomem créditos.
 
-## Documentação
+O M8_4G tem 2 GB de RAM e 32 GB de armazenamento. No aparelho foram validados painel, toque, digitação, erro offline, tela cheia por toque duplo e início do servidor após reinicialização autorizada. A recarga sem cabo foi relatada pelo usuário. Consulte [medições físicas e limites](docs/hardware.md#validação-física-do-monitoramento) e [Fase 3](docs/architecture.md#fase-3). Autonomia, repouso prolongado, operação estável de longo prazo e voz real seguem pendentes. Chromium desktop e móvel emulado foram verificados; testes simulados não substituem execução em aparelho ou uso real de provedores.
 
-- [Instalação Android do homelab](docs/installation.md)
+## Guias e código
+
+- [Arquitetura, limites e validações](docs/architecture.md)
+- [Instalação Android, Termux e reversão](docs/installation.md)
+- [Assistente, provedores e encaminhamento USB temporário](docs/03-assistente.md)
 - [Homelab mínimo e comandos](docs/homelab.md)
-- [Diagnóstico e reversão](docs/troubleshooting.md)
-- [Arquitetura e limites](docs/architecture.md)
-- [Direção de arte](docs/01-personagem.md)
-- [Plano para M8_4G](docs/02-homelab.md)
-- [Assistente e provedores](docs/03-assistente.md)
-- [Dispositivos](docs/04-dispositivos.md)
-- [Publicação](docs/publicacao.md)
-- [Diagnóstico de hardware](docs/hardware.md)
-- [Contribuição](CONTRIBUTING.md)
-- [Segurança e privacidade](SECURITY.md)
-- [Histórico de mudanças](CHANGELOG.md)
+- [Diagnóstico e recuperação](docs/troubleshooting.md)
+- [Medições e diagnóstico de hardware](docs/hardware.md)
+- [Plano de avaliação do M8_4G](docs/02-homelab.md)
+- [Presença visual e avaliações pendentes](docs/01-personagem.md)
+- [Dispositivos: proposta futura, não integração pronta](docs/04-dispositivos.md)
+- [Publicação e estado da importação](docs/publicacao.md)
+- [Contribuição](CONTRIBUTING.md) · [Segurança e privacidade](SECURITY.md) · [Histórico](CHANGELOG.md)
+- [Interface](index.html) · [Ponte Python](sagi.py) · [script do tablet](scripts/tablet.sh) · [homelab](scripts/homelab.sh) · [diagnóstico](scripts/diagnostico.py) · [testes](testes/)
 
-Código e documentação sob licença MIT, conforme [LICENSE](LICENSE). O conceito visual foi gerado com IA e redesenhado em SVG; pesos de modelos não são distribuídos.
+Código e documentação usam licença MIT ([LICENSE](LICENSE)). A tag `v0.3.0` identifica a importação; funcionalidades posteriores estão em `main` e ainda não têm nova release. Mudanças futuras devem seguir SemVer e commits Conventional Commits. Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md); não inclua credenciais, dados pessoais, bancos, registros ou capturas identificáveis.

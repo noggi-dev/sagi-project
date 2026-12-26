@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="titulo descricao">
+  <title id="titulo">Arquitetura da Sagi</title>
+  <desc id="descricao">O navegador mostra o rosto da Sagi e executa gestos e comandos locais. Opcionalmente, o servidor Python no próprio aparelho atende em 127.0.0.1:8765. No modo offline com estado local, SQLite privado guarda contador e métricas. Em modo alternativo, uma única rota encaminha perguntas ao provedor selecionado: OpenRouter, Ollama local na mesma máquina ou Codex CLI; não há fallback. Os modos offline com estado local e provedor são alternativas.</desc>
+  <defs>
+    <linearGradient id="brilho" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#45fbe2"/><stop offset="1" stop-color="#9d7bff"/></linearGradient>
+    <marker id="seta" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 8 4.5 0 9" fill="none" stroke="#45fbe2" stroke-width="1.7"/></marker>
+    <style>
+      text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#f5f3ff} .muted{fill:#aaa8c4} .turq{fill:#45fbe2} .orange{fill:#ff7a4d} .title{font-size:34px;font-weight:760;letter-spacing:-.7px} .label{font-size:21px;font-weight:720} .body{font-size:17px;font-weight:520} .small{font-size:15px;font-weight:550;letter-spacing:.15px} .card{fill:#12122b;stroke:#343354;stroke-width:1.5} .line{fill:none;stroke:#45fbe2;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#seta)}
+    </style>
+  </defs>
+  <rect width="1200" height="560" rx="24" fill="#09091b"/>
+  <text x="42" y="58" class="title">Sagi <tspan class="turq">· por dentro</tspan></text>
+  <text x="44" y="85" class="small muted">INTERFACE NO NAVEGADOR · EXECUÇÃO LOCAL · PROVEDOR OPCIONAL</text>
+
+  <rect x="42" y="120" width="330" height="185" rx="18" class="card"/>
+  <rect x="42" y="120" width="5" height="185" rx="3" fill="#45fbe2"/>
+  <circle cx="101" cy="180" r="36" fill="#191936" stroke="url(#brilho)" stroke-width="2.5"/>
+  <path d="M80 172q8-11 17 0m9 0q8-11 17 0" fill="none" stroke="#45fbe2" stroke-width="4" stroke-linecap="round"/>
+  <path d="M91 192q10 8 21 0" fill="none" stroke="#ff581e" stroke-width="3" stroke-linecap="round"/>
+  <text x="151" y="166" class="label">Navegador</text>
+  <text x="151" y="193" class="body">rosto em SVG</text>
+  <text x="68" y="245" class="body">Gestos, animação e comandos</text>
+  <text x="68" y="272" class="body turq">locais · funciona offline</text>
+
+  <path d="M372 211h65" class="line"/>
+  <rect x="445" y="120" width="310" height="185" rx="18" class="card"/>
+  <rect x="445" y="120" width="5" height="185" rx="3" fill="#9d7bff"/>
+  <rect x="476" y="151" width="43" height="43" rx="11" fill="#252044" stroke="#9d7bff" stroke-width="1.5"/>
+  <path d="M486 163h23m-23 8h23m-23 8h15" stroke="#c1a9ff" stroke-width="2" stroke-linecap="round"/>
+  <text x="536" y="166" class="label">Python · HTTP</text>
+  <text x="477" y="225" class="body">No próprio aparelho · opcional</text>
+  <text x="477" y="259" class="body turq">127.0.0.1:8765</text>
+  <text x="477" y="285" class="small muted">sem exposição à rede</text>
+
+  <path d="M600 305 V362 H208 V378" class="line"/>
+  <text x="400" y="346" text-anchor="middle" class="small muted">offline --estado-local</text>
+  <rect x="42" y="386" width="332" height="126" rx="17" class="card"/>
+  <rect x="42" y="386" width="5" height="126" rx="3" fill="#ff581e"/>
+  <ellipse cx="91" cy="431" rx="24" ry="9" fill="#2b1d31" stroke="#ff7a4d" stroke-width="2"/>
+  <path d="M67 431v27c0 5 11 10 24 10s24-5 24-10v-27m-48 13c0 5 11 10 24 10s24-5 24-10" fill="none" stroke="#ff7a4d" stroke-width="2"/>
+  <text x="132" y="430" class="label">SQLite privado</text>
+  <text x="132" y="460" class="body">contador + métricas</text>
+  <text x="67" y="491" class="small muted">opcional · nunca conversas</text>
+
+  <path d="M755 211h47" class="line"/>
+  <rect x="812" y="120" width="346" height="185" rx="18" class="card"/>
+  <rect x="812" y="120" width="5" height="185" rx="3" fill="#ff581e"/>
+  <text x="840" y="160" class="label">Um provedor selecionado</text>
+  <rect x="840" y="179" width="139" height="34" rx="17" fill="#262044"/>
+  <text x="909" y="202" text-anchor="middle" class="small">OpenRouter</text>
+  <rect x="989" y="179" width="142" height="34" rx="17" fill="#262044"/>
+  <text x="1060" y="202" text-anchor="middle" class="small">Ollama local</text>
+  <rect x="840" y="221" width="139" height="34" rx="17" fill="#262044"/>
+  <text x="909" y="244" text-anchor="middle" class="small">Codex CLI</text>
+  <text x="840" y="280" class="small orange">Sem troca automática</text>
+
+  <rect x="402" y="404" width="756" height="82" rx="16" fill="#12122b" stroke="#343354" stroke-width="1.5"/>
+  <path d="M425 428h26" stroke="#45fbe2" stroke-width="2.2" stroke-linecap="round" marker-end="url(#seta)"/>
+  <text x="469" y="438" class="body">Perguntas seguem somente ao provedor escolhido.</text>
+  <text x="425" y="466" class="small muted">Modo offline e modo com provedor são alternativas; não operam juntos.</text>
+  <text x="44" y="541" class="small muted">SAGI / ARQUITETURA</text>
+</svg>
