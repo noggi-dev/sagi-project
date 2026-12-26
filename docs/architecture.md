@@ -3,7 +3,7 @@
 ## Componentes
 
 - `index.html` contém a experiência visual, animação, gestos, teclado, voz opcional e interface de conversa. Pode ser aberto offline; a interação com modelos requer servidor.
-- `sagi.py` é a ponte HTTP em Python. Recebe pergunta e encaminha apenas ao provedor selecionado ao iniciar o processo: OpenRouter, Ollama ou Codex CLI.
+- `sagi.py` é a ponte HTTP em Python. Recebe pergunta e encaminha apenas ao provedor ativo: offline, NVIDIA, OpenRouter, Ollama ou Codex CLI. Offline e NVIDIA podem ser escolhidos explicitamente no painel.
 - `testes/fluxo.cjs` verifica fluxos de interface simulados. `testes/test_server.py` exercita servidor e integrações simuladas. Testes não comprovam funcionamento em hardware ou contas reais.
 - O SVG do avatar está embutido em `index.html`; `arte/` guarda referências visuais, não é carregada como asset da interface. `docs/` registra projeto e planejamento.
 
@@ -11,9 +11,15 @@
 
 O navegador envia somente pergunta atual ao servidor local. O processo encaminha-a junto à persona para provedor configurado e retorna resposta para legenda; turnos anteriores não são incluídos, portanto não há memória de conversa. Não há histórico persistente, troca automática de provedor, voz sintetizada, acesso a arquivos do aparelho ou controle remoto. Reconhecimento de voz do navegador pode enviar áudio a serviço externo.
 
-NVIDIA só funciona por seleção explícita para avaliação conversacional interna. O endpoint trial não é promessa de gratuidade de produção. O modelo é configurável; chave fica no ambiente privado do backend, nunca no navegador, tablet como cliente, Git ou logs. Veja [NVIDIA](nvidia.md) e [privacidade](privacy.md). A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Cada provedor deve ser iniciado explicitamente; falha não autoriza migração automática nem cobrança.
+NVIDIA só funciona por seleção explícita para avaliação conversacional interna. O endpoint trial não é promessa de gratuidade de produção. O modelo é configurável; chave fica no ambiente privado do backend, nunca no navegador, tablet como cliente, Git ou logs. Veja [NVIDIA](nvidia.md) e [privacidade](privacy.md). A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Toda troca é explícita; falha não autoriza migração automática nem cobrança.
 
 Com qualquer modo e `--estado-local` (por exemplo, `python -I -B sagi.py offline --estado-local`), o banco SQLite privado guarda contador e até 288 amostras circulares. `/metrics` é loopback e exige cabeçalho de sessão; painel consulta a cada 30 s enquanto visível e exibe até 12 registros. A amostragem tenta ocorrer a cada 300 s, sujeita ao Android. CPU acumulada e RSS medem o processo Python, não o tablet; bateria/temperatura dependem do Termux:API. Lacunas não comprovam queda nem autonomia. Não há conta, nuvem ou persistência de conversas. O modo offline usa `termux-battery-status` para leitura de bateria quando disponível. Sem a flag, métricas não são coletadas e banco existente não é apagado. A flag não muda modo, provedor nem fluxo de boot; o boot continua offline. Banco fica em `~/.local/share/sagi/estado.sqlite3`, com diretório modo 700 e arquivo modo 600; arquivo vazio ou sem `application_id` Sagi é recusado sem sobrescrita. Procedimento e reversão em [instalação](installation.md#sagi-local-offline-no-termux).
+
+## Seleção visual
+
+O painel usa controles HTML nativos e `/settings` GET/POST, com a mesma proteção de sessão, Host e Origin da ponte. Modelo e modo ativos são mantidos no processo e usados ao renderizar novas páginas; não há persistência extra nem polling de configuração. O servidor captura a chave privada ao iniciar e só devolve um indicador booleano. A confirmação visual específica do modelo habilita a instância NVIDIA; a CLI mantém sua confirmação por ambiente.
+
+Trocas compartilham o bloqueio de conversa: uma pergunta em andamento impede reconfiguração. Cada chat da interface envia o rótulo esperado em `X-Sagi-Provider`; se outra aba mudou o provedor, retorna 409 antes de chamar modelo. Modelos sugeridos são uma lista local e IDs customizados usam a mesma validação restrita do backend. Aplicar não faz inferência, não altera métricas/banco/boot e não habilita fallback. Para reverter, selecione Offline ou reinicie com o modo original. [Fluxo e preparação privada](nvidia.md).
 
 ## Decisões e operação
 

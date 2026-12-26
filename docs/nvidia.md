@@ -1,6 +1,6 @@
 # NVIDIA · avaliação conversacional interna
 
-NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; escolher NVIDIA exige iniciar manualmente `nvidia`. Não há fallback nem troca automática. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
+NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; NVIDIA pode ser escolhida no painel com chave privada previamente configurada no backend. Não há fallback nem troca automática. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
 
 ## Comparação do endpoint
 
@@ -17,17 +17,30 @@ Fontes NVIDIA publicam opções e recursos diferentes por cartão/modelo. A lice
 
 Build.NVIDIA identifica o endpoint como **Free Endpoint** e publica até **40 requests por minuto** e **10.000 por dia**. Quotas podem variar por modelo/conta, mudar ou sofrer throttling. Isso descreve disponibilidade de avaliação, não garante gratuidade permanente nem uso de produção. Os [termos NVIDIA API Trial](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) restringem trial a avaliação interna; confirmar na própria conta créditos, acesso, termos vigentes e qualquer custo antes de ativar. Não habilitar cobrança nem tratar o endpoint como serviço de produção gratuito.
 
-## Configuração manual
+## Escolha visual e teste
 
-Pré-requisitos: conta e termos trial confirmados, Python 3.10+, rede e uma chave criada na NVIDIA. Execute na raiz do projeto no shell privado do Termux ou computador autorizado. O prompt oculta a chave; não use chat, argumento de comando, arquivo `.env` ou arquivo versionado. O projeto não tem loader `.env`. A chave fica na variável de ambiente do shell privado e é herdada pelo processo Python que executa o backend; após encerrar o backend, ela continua no shell até `unset`. Nunca a coloque em JavaScript, navegador, chat, Git ou logs. Em Termux, mantenha a sessão local privada; não capture nem compartilhe terminal com a variável exportada.
+1. Abra Sagi pelo servidor local e abra o homelab com gesto ou `H`.
+2. Em **Serviços → Modelo de conversa**, escolha **NVIDIA** e o modelo. A lista contém sugestões locais; **Outro ID NVIDIA** permite informar um ID compatível sem fixar a arquitetura à lista.
+3. Confira no catálogo da sua conta o acesso, os termos e a gratuidade desse modelo. Marque a confirmação específica e toque **Aplicar escolha**. Mudar o modelo desmarca a confirmação.
+4. Confira o provedor ativo indicado pelo servidor e toque **Conversar com a Sagi**. Digite uma pergunta livre e envie. Selecionar ou aplicar modelo não executa inferência nem confirma disponibilidade remota; só uma resposta real bem-sucedida valida o caminho conversacional.
+5. Para voltar, escolha **Offline** e aplique. Falhas não trocam de provedor automaticamente.
+
+A chave nunca passa pelo formulário. Sem ela, o painel informa que falta configuração privada e não muda o provedor. Os controles funcionam somente quando a página é servida pelo backend; `file://` continua disponível para avatar e comandos locais. A seleção fica apenas na memória do processo: recarregar a página preserva a escolha, reiniciar o servidor volta ao modo de inicialização. Banco e boot não são alterados. Outras abas com seleção antiga são impedidas de enviar perguntas ao novo provedor até consultar a configuração; não há reenvio automático.
+
+A prévia do tablet na porta 8767 foi instalada antes desse seletor. Esta mudança foi verificada em navegador desktop e móvel emulado; não declarar atualização física sem nova transferência autorizada.
+
+## Preparação privada do backend, uma vez por execução
+
+Use shell privado do Termux ou computador autorizado, na pasta da cópia atualizada. Não coloque chave em chat, argumentos, arquivos versionados, JavaScript ou logs. O projeto não tem loader `.env`.
 
 ```bash
 read -r -s -p 'NVIDIA API key: ' NVIDIA_API_KEY; printf '\n'; export NVIDIA_API_KEY
-export NVIDIA_TRIAL_CONFIRMED=1
-python3 -I -B sagi.py nvidia --estado-local
+python3 -I -B sagi.py offline --estado-local
 ```
 
-Defina `NVIDIA_TRIAL_CONFIRMED=1` somente depois de confirmar acesso e termos da conta; a variável não valida conta nem custo. Para usar outro ID permitido, passe `--modelo nvidia/ID` explicitamente; padrão atual é `nvidia/nemotron-3.5-lightning-30b-a3b`. `--estado-local` habilita apenas métricas locais; não altera provedor, não grava conversa e não muda o boot offline. Abra `http://127.0.0.1:8765/`; Ctrl+C encerra. Para remover segredo do shell, rode `unset NVIDIA_API_KEY NVIDIA_TRIAL_CONFIRMED`.
+O servidor inicia offline e captura a chave para o processo; a confirmação de gratuidade será feita visualmente para cada modelo selecionado. `--estado-local` é opcional e usa o banco normal dessa execução; omita-a para testar sem monitoramento e sem acessar o banco. Abra `http://127.0.0.1:8765/`. Depois desse preparo, a escolha cotidiana de modelo acontece na interface, sem novos comandos.
+
+Como alternativa para iniciar diretamente pela CLI, confirme previamente os termos e a gratuidade e use `NVIDIA_TRIAL_CONFIRMED=1` com `python3 -I -B sagi.py nvidia --modelo nvidia/ID`. Essa variável não verifica conta ou preços e não substitui confirmação visual de um novo modelo. Para encerrar, Ctrl+C no processo. Depois remova variáveis do shell com `unset NVIDIA_API_KEY NVIDIA_TRIAL_CONFIRMED`; isso não revoga chave já capturada por outro processo ainda ativo.
 
 ## Limites e recuperação
 
@@ -37,4 +50,4 @@ Defina `NVIDIA_TRIAL_CONFIRMED=1` somente depois de confirmar acesso e termos da
 - Em 401/403, confira chave, acesso e termos; encerre e reinicie o processo local, recarregue a página e só então decida se fará uma pergunta nova. A recuperação não reenvia automaticamente a pergunta anterior.
 - Cancelar na interface aborta a solicitação do navegador, mas não garante que upstream pare processamento ou cobrança.
 
-Nenhuma API real, latência, qualidade PT-BR ou desempenho físico foi validado nesta revisão. Ver [privacidade](privacy.md), [arquitetura](architecture.md) e [instalação](installation.md).
+Esta seleção visual foi testada com respostas simuladas, sem chamada NVIDIA real, medição de latência real ou avaliação de qualidade PT-BR. Ver [privacidade](privacy.md), [arquitetura](architecture.md) e [instalação](installation.md).

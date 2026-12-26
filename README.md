@@ -39,13 +39,17 @@ Comandos locais incluem `abrir painel`, `voltar`, `dorme` e `acorda`. Eles não 
 
 ## NVIDIA e privacidade
 
+Para escolher visualmente, abra o painel por gesto ou `H`, vá a **Serviços → Modelo de conversa**, escolha NVIDIA e um modelo sugerido ou **Outro ID NVIDIA**. Confirme disponibilidade sem cobrança para esse modelo e toque **Aplicar escolha**. Depois, **Conversar com a Sagi** abre o campo de texto; só enviar a pergunta chama o provedor. A lista é local, não o catálogo autorizado da sua conta.
+
+Chave é configurada uma vez no ambiente privado do backend; nunca é digitada ou exibida no navegador. Sem chave, a interface explica o impedimento e mantém o provedor atual. Trocas visuais não exigem reiniciar o servidor, duram até encerrá-lo e não mudam banco nem boot. A prévia física anterior em `8767` ainda usa a revisão sem esse seletor; atualizar o tablet exige transferência autorizada.
+
 Preferimos NVIDIA para testes conversacionais explícitos, sujeitos à conta trial e sem promessa de gratuidade de produção; isso não altera o boot offline. Consulte [NVIDIA](docs/nvidia.md), [privacidade](docs/privacy.md) e [estados do personagem](docs/01-personagem.md).
 
 ## Arquitetura e privacidade
 
 ![Diagrama do fluxo local entre navegador, ponte e provedor escolhido](docs/imagens/arquitetura.svg)
 
-`index.html` contém interface, animação e interações. `sagi.py` oferece uma ponte HTTP restrita a `127.0.0.1:8765`; ela recebe uma pergunta por vez e encaminha somente ao modo escolhido ao iniciar. A tela offline não precisa da ponte. O desenho SVG do avatar também está embutido no HTML.
+`index.html` contém interface, animação e interações. `sagi.py` oferece uma ponte HTTP restrita a `127.0.0.1:8765`; ela recebe uma pergunta por vez e encaminha somente ao provedor ativo, escolhido no início ou explicitamente no painel. A tela offline não precisa da ponte. O desenho SVG do avatar também está embutido no HTML.
 
 ### Modos de execução
 
@@ -58,7 +62,7 @@ Preferimos NVIDIA para testes conversacionais explícitos, sujeitos à conta tri
 | Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado, terminal interativo e confirmação de cada envio. |
 | NVIDIA (avaliação interna explícita) | `python3 -I -B sagi.py nvidia --estado-local` | Conta e termos trial confirmados, internet e `NVIDIA_API_KEY` privada no ambiente. |
 
-A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Para trocar de modo, encerre o processo, inicie o comando escolhido e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves pelo navegador, em commits ou em capturas de tela.
+A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Offline e modelos NVIDIA podem ser escolhidos no painel. Para iniciar ou restaurar OpenRouter, Ollama ou Codex CLI, encerre o processo, inicie o comando correspondente e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves pelo navegador, em commits ou em capturas de tela.
 
 ## Android e uso no tablet
 

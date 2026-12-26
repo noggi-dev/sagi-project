@@ -5,6 +5,8 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Seleção visual de Offline ou modelo NVIDIA no homelab, com sugestões locais, ID customizado, confirmação de gratuidade por modelo e entrada direta para conversar; nenhuma inferência ao aplicar.
+- Configuração local autenticada em `/settings`, chave mantida no backend e bloqueio de perguntas de abas com provedor antigo; seleção em memória, sem alterar banco ou boot.
 - Provedor NVIDIA selecionável explicitamente para avaliação conversacional interna, com modelo configurável, confirmação da conta trial e chave mantida no ambiente privado do backend; sem fallback automático.
 - Estados e transições de presença `idle`, `happy`, `curious`, `listening`, `thinking`, `responding`, `surprised`, `sleep`, `disconnected` e `hidden`, com pausa por página oculta e respeito a movimento reduzido.
 - Guia NVIDIA com comparação documental, trial, limites, privacidade, setup e recuperação; documentação de privacidade, referência Capri sem reutilização e estados do avatar.
