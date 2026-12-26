@@ -5,6 +5,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Monitoramento local opcional com `/metrics` autenticado por sessão, amostragem periódica e histórico limitado; estado e dados permanecem locais.
 - Modo offline local sem chave ou modelo, com perguntas livres respondendo HTTP 503 sem transporte externo; script Termux de boot local reversível e contador SQLite privado, opcional fora do boot.
 - Script de homelab local temporário e independente, com verificação, health check restrito a loopback, atualização e recuperação.
 - Instruções Android, diagnóstico e reversão do homelab; testes locais sem dispositivo ou `pkg` real.

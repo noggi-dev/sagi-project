@@ -9,6 +9,12 @@ O ADB autorizado recusou duas tentativas de instalação, inclusive com o tablet
 
 Esses estados não garantem inicialização no boot. A validação física de interface e execução offline, medições e limitações constam em [Fase 3](architecture.md#fase-3). Voz real não foi validada.
 
+## Termux:API
+
+O monitoramento usa Termux:API para bateria e temperatura; sem leitura disponível, esses campos podem faltar. Não requer acesso a contatos, microfone, câmera ou localização. Em 26/12/2026, instalado manualmente `com.termux.api` 0.54.1, código 1004, do [F-Droid](https://f-droid.org/repo/com.termux.api_1004.apk), SHA-256 `db1c0f87fa09453566ed3298a505a6dbac4817b0606351a68964ab921c03baf4`; GPG `.asc` e certificado conferidos. Cliente oficial instalado no Termux com `apt install -y --no-install-recommends termux-api`.
+
+Para desativar monitoramento, encerre o servidor e inicie `offline` sem `--estado-local`; isso não apaga banco nem histórico. Para remover somente o cliente Termux:API, use `apt remove termux-api`. Preserve Termux, Termux:Boot, `~/.local/share/sagi/estado.sqlite3` e cópias de segurança. Não remova apps prévios.
+
 ## APKs oficiais e integridade
 
 - [Termux 0.118.3 no F-Droid](https://f-droid.org/repo/com.termux_1002.apk) — SHA-256 `e6265a57eb5ca363808488e3b01955958bed93bc0c8a0d281849b363b11027ec`.
@@ -72,17 +78,24 @@ Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi
 mkdir -m 700 "$HOME/sagi-offline-nova" && cd "$HOME/sagi-offline-nova" && sha256sum -c /caminho/privado/sagi-tablet.sha256 && python -m zipfile -e /caminho/privado/sagi-tablet.zip .
 ```
 
-Para iniciar agora com o contador local na cópia real, execute `python -I -B "$HOME/sagi-5e2208da37/sagi.py" offline --estado-local`. Em exemplos de cópias futuras, substitua `sagi-offline-nova` pelo nome novo realmente criado. Sem `--estado-local`, nenhum estado persistente é escrito. O banco único fica em `~/.local/share/sagi/estado.sqlite3` (diretório privado modo 700, arquivo modo 600); a linha Servidor da Sagi mostra o total de inicializações bem-sucedidas. Abrir `/` ou `/index.html` não incrementa. Portas ocupadas não contam. O banco guarda apenas esse contador, nunca conversa, voz, dispositivo, chaves ou histórico. Para o próximo reinício, configure o Termux:Boot antes de iniciar o servidor.
+A cópia real atual é `~/sagi-98bfc22`; `~/sagi-5e2208da37` é a versão anterior preservada. `sagi-offline-nova` acima é apenas nome de exemplo, não caminho instalado. O pacote atual foi verificado antes da extração; não extraia sobre pasta existente. Estado fica em `~/.local/share/sagi/estado.sqlite3`, separado das cópias do aplicativo.
 
-Use o arquivo de hash confiável no caminho indicado; não guarde nem aceite hash do mesmo pacote sem verificação independente. No Termux, `bash "$HOME/sagi-5e2208da37/tablet.sh" ativar` cria `~/.termux/boot/` se necessário e instala, sem sobrescrever arquivo existente, `90-sagi`. Não inicia servidor naquele momento. Após reiniciar o Android, Termux:Boot executa Sagi em loopback `127.0.0.1:8765` com `offline --estado-local`; abra `http://127.0.0.1:8765/`. Painel mostra **Local · sem modelo** e contador na linha Servidor da Sagi. Comandos locais existentes seguem disponíveis; perguntas livres recebem HTTP 503 em português. Sem chave, rede, subprocesso ou armazenamento de conversa.
+### Operação e reversão
 
-Se o banco estiver corrompido, erro encerra a inicialização sem apagar ou substituir dados. Pare o servidor e preserve o arquivo antes de recuperação: `db="$HOME/.local/share/sagi/estado.sqlite3"; test -f "$db" && test ! -L "$db" && test ! -e "$db.recuperacao" && test ! -L "$db.recuperacao" && cp -pn -- "$db" "$db.recuperacao"`. Após conferir a cópia, mova o banco regular para nome ainda inexistente (`test ! -e "$db.invalido" && test ! -L "$db.invalido" && mv -- "$db" "$db.invalido"`) e inicie com `--estado-local` para criar contador novo. Não remova a cópia antiga até confirmar a recuperação. Para desativar boot, rode `bash "$HOME/sagi-5e2208da37/tablet.sh" desativar` somente se `90-sagi` corresponder a essa cópia; script só move `90-sagi` se conteúdo corresponder exatamente à pasta atual. Ele guarda arquivo em `~/.termux/sagi-boot-disabled.XXXXXX/90-sagi`; para restaurar, use `bash "$HOME/sagi-5e2208da37/tablet.sh" ativar`. Ignore a sugestão de `mv` de cópias antigas: ela pode sobrescrever outro arquivo. Para atualizar, desative, preserve cópia privada anterior e extraia pacote novo verificado em nova pasta privada; rode o `tablet.sh` novo com `ativar`. Para reverter, desative a versão nova e restaure a cópia anterior verificada em pasta privada, então ative por ela. Não substitua arquivos ou scripts alheios.
+O arquivo `~/.termux/boot/90-sagi` executa `~/sagi-98bfc22/sagi.py` com `offline --estado-local`. O Termux:Boot inicia somente o servidor. Abra `http://127.0.0.1:8765/` no Chrome e toque duas vezes para tela cheia. Deslize para cima para ver o histórico. Perguntas livres sem modelo recebem HTTP 503. O modo local usa `termux-battery-status` quando disponível e não grava conversas.
 
-Termux:Boot inicia somente o servidor; abra `http://127.0.0.1:8765/` manualmente no Chrome e dê dois toques para tela cheia. Operador autorizou reboot via ADB e desbloqueou sem iniciar Termux manualmente: uptime Android passou de 7242 s a 144 s, Python estava ativo havia 73 s, sem `adb reverse`, e `/` e `/index.html` retornaram HTTP 200 com contador 2. Playwright e eventos nativos confirmaram painel/retorno, contador 2, tela cheia e aviso de voz por toque longo sem consentimento nem escuta. Sem túnel ou encaminhamento USB. Usuário desconectou USB, recarregou e relatou painel com contador 2; isso é relato manual, não telemetria. Áudio real não testado.
+Para iniciar manualmente uma instância parada, execute `sh ~/.termux/boot/90-sagi`. Não abra outra se a página já responde. Se o processo estiver no seu terminal, Ctrl+C o encerra. Para um processo iniciado em segundo plano, identifique no Termux o PID cujo comando contém a pasta exata da Sagi e use `kill -TERM PID` substituindo PID pelo número conferido. Nunca encerre todos os processos Python.
 
-Para encerrar servidor iniciado no boot, no Termux identifique o PID exato do processo Sagi e use `kill -TERM PID`; não use `pkill -f`. Para reiniciar, desative `90-sagi` apenas pelo `tablet.sh` pertencente à versão instalada, encerre o PID identificado, então reative. Preserve `~/.local/share/sagi/estado.sqlite3` durante atualização e reversão; contador persiste entre cópias. Ao criar cópia nova, use pasta privada inédita; nunca copie nem extraia sobre destino existente.
+Para voltar à versão anterior sem apagar dados:
 
-A última coleta antes de desconectar USB: bateria 23%, 42,8 °C, status térmico Android 0, Python RSS 6832 KiB e CPU acumulada 1 s aos 12 min 23 s. Não atribuir todo aquecimento à Sagi. Resfriar fora de carga antes de ensaios longos; próximos passos são medir autonomia sem cabo e consumo em repouso.
+1. Pare apenas a instância atual e confira o caminho de `sagi.py` em `~/.termux/boot/90-sagi`.
+2. Execute `bash "$HOME/sagi-98bfc22/tablet.sh" desativar`. O script só move o inicializador que corresponde a essa cópia. O arquivo fica guardado fora de `boot`. Não use `mv` sugerido por scripts antigos: pode substituir arquivos.
+3. Execute `bash "$HOME/sagi-5e2208da37/tablet.sh" ativar` e depois `sh ~/.termux/boot/90-sagi`. Para voltar ao monitoramento, inverta as pastas nos passos 2 e 3. Para atualizar, ative a nova pasta verificada no lugar da anterior.
+4. Recarregue a página. A versão anterior usa o mesmo contador e não exibe métricas. Preserve o banco e ambas as pastas. O arquivo `~/sagi-98bfc22/estado-anterior.sqlite3` é uma cópia anterior à migração, não o banco ativo.
+
+Se houver erro de integridade, pare o servidor e preserve o banco e eventuais arquivos auxiliares em uma pasta privada nova. Não sobrescreva o original nem restaure automaticamente uma cópia antiga. Enquanto investiga, use `python -I -B "$HOME/sagi-98bfc22/sagi.py" offline` sem a opção de estado. Isso não altera o próximo boot.
+
+Veja [arquitetura](architecture.md#fluxo-e-limites) e [medições no aparelho](hardware.md#validação-física-do-monitoramento).
 
 ## Reversão
 

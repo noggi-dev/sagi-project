@@ -36,6 +36,16 @@ Saída capturada diretamente do tablet via ADB em 25/12/2026. Valores voláteis 
 
 O relatório atual pode divergir desta referência. A coleta não instala nem remove programas.
 
+## Validação física do monitoramento
+
+Em 26/12/2026, antes da migração, usuário confirmou indicador 2 e bateria 61% após ausência do notebook, sem saber tempo em carga. Na reconexão USB, servidor anterior estava ativo havia 22 h 14 min 50 s; processo Python RSS 6948 KiB e CPU acumulada 7 s; HTTP 200, contador 2, bateria 59% e 39,2 °C. Durante USB, temperatura chegou a 43 °C; desconectado para resfriar, sem atribuição causal. Termux não acessou três sensores sysfs. Termux:API 0.54.1 e CLI `termux-api` foram instalados; `termux-battery-status` confirmou 59%, `CHARGING`, 42,9 °C.
+
+Servidor commit `98bfc22` foi transferido para `~/sagi-98bfc22`; ZIP SHA-256 `b2f15483210a020c79a03889863bda13cf0d6952677897f5976142fc5ce7c70e` conferido. Cópia privada pré-migração `estado-anterior.sqlite3` comparada nessa pasta; `~/sagi-5e2208da37` preservada. Inicializador anterior desativado, novo ativado pelos `tablet.sh`; servidor reiniciado de forma controlada e novo `~/.termux/boot/90-sagi` chamado manualmente, sem reiniciar Android. Contador avançou de 2 para 3, como esperado; isso não comprova reboot novo.
+
+No Chrome físico, `/` e `/index.html` retornaram HTTP 200. Painel abriu por texto e deslize; histórico abriu e retornou ao avatar. Painel mostrou 3 inicializações, 59%, carregando e 40,0 °C às 13:34:29. Aos 71 s no painel, Python usava 16,6 MiB RSS e 1,0 s de CPU acumulada. Sem conta ou encaminhamentos restantes. A segunda amostra automática veio 300 s depois, com a mesma inicialização 3, 59% de bateria em carga, 40,7 °C, 17.108 KiB de memória residente do Python e 1,27 s de CPU acumulada. A rota `/metrics` sem sessão respondeu HTTP 403. Duas amostras durante a carga não medem autonomia.
+
+Chromium no notebook passou em 1366×768, 390×844, 320×568 e 533×725: `file`, sem flag, Ollama sem modelo invocado, `/`, `/index.html`, histórico, abertura por teclado/toque, estado vazio, erro e recuperação. `node testes/fluxo.cjs` e 27 testes Python passaram. Esses resultados não demonstram inteligência, disponibilidade futura ou recuperação automática.
+
 ## Medições da Sagi em execução
 
 Na Fase 3 de 25/12/2026, Python RSS foi 27208 KiB aos 12 s; aos 9 min 24 s, 7152 KiB e 1 s de CPU acumulada. Processo principal Chrome aos 9 min 12 s: 170576 KiB RSS e 45 s de CPU, sem subprocessos. `MemAvailable` caiu de 719568 para 568316 KiB. Bateria USB marcou 23%, com temperaturas 39,8 °C e 40,9 °C em duas amostras. Não são medidas de autonomia nem atribuem consumo total à Sagi. Rotina de animação registrou 20 fps numa amostra, não quadros do display. Mais contexto em [Fase 3](architecture.md#fase-3).
