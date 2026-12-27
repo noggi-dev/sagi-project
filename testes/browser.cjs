@@ -120,6 +120,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   try {
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     if(process.argv.includes('--memory-only')){await memoryFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
+    await voiceFlow(browser,serverState,failures);
+    if(process.argv.includes('--voice-only')){assert.deepEqual(failures,[]);return}
     await deviceFlow(browser,serverState,failures);
     if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
@@ -541,4 +543,30 @@ async function memoryFlow(browser,server,failures){
  p.once('dialog',d=>d.accept());await p.getByText('Apagar',{exact:true}).click();await p.waitForFunction(()=>!document.getElementById('noteList').childElementCount);
  await id('settingsMode').selectOption('offline');await id('settingsApply').click();await p.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('Local'));
  await p.close();console.log('PASS: memória, correção, exportação, busca, contexto único, troca de rota e exclusão.');
+}
+
+async function voiceFlow(browser,server,failures){
+ const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});p.setDefaultTimeout(5000);
+ p.on('pageerror',e=>failures.push(e.message));
+ await p.addInitScript(()=>{
+  window.SpeechRecognition=class {start(){window.mockMic=this;this.onstart()}abort(){this.onend()}};
+  window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
+  Object.defineProperty(window,'speechSynthesis',{value:{getVoices(){return [{lang:'pt-BR',localService:false},{lang:'pt-BR',localService:true}]},addEventListener(){},speak(u){window.mockOut=u;u.onstart()},cancel(){window.mockOut=null}}});
+ });
+ await p.goto(`http://127.0.0.1:${server.port}/`);await p.keyboard.press('h');await p.locator('#speakReplies').check();await p.locator('#sprite').click();
+ await p.keyboard.press('v');await p.keyboard.press('v');await p.locator('#micIndicator').waitFor();
+ await p.evaluate(()=>window.mockMic.onerror({error:'not-allowed'}));assert.match(await p.locator('#caption').textContent(),/negada/);
+ await p.keyboard.press('v');await p.evaluate(()=>window.mockMic.onerror({error:'network'}));assert.match(await p.locator('#caption').textContent(),/rede/);
+ await p.keyboard.press('v');await p.evaluate(()=>window.mockMic.onresult({results:[[{transcript:'oi'}]]}));
+ await p.locator('#stopSpeech').waitFor();assert(await p.evaluate(()=>window.mockOut.voice.localService));
+ await p.locator('#stopSpeech').tap();assert.equal(await p.evaluate(()=>window.mockOut),null);
+ await p.keyboard.press('v');let sent=0;p.on('request',r=>{if(r.url().endsWith('/chat'))sent++});
+ await p.evaluate(()=>window.mockMic.onresult({results:[[{transcript:'pergunta por voz'}]]}));
+ assert.equal(await p.locator('#question').inputValue(),'pergunta por voz');assert.equal(sent,0);
+ await p.locator('#question').fill('pergunta revisada');await p.locator('#sendVoice').tap();
+ await p.waitForFunction(()=>window.mockOut?.text.includes('pergunta revisada'));
+ assert.equal(sent,1);assert.match(await p.locator('#caption').textContent(),/revisada/);
+ await p.locator('#muteSpeech').tap();assert.equal(await p.locator('#speakReplies').isChecked(),false);
+ await p.keyboard.press('v');await p.locator('#micIndicator').tap();assert.equal(await p.locator('#micIndicator').isVisible(),false);
+ await p.close();console.log('PASS: reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede e permissão.');
 }

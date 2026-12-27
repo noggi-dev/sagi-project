@@ -99,6 +99,10 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 #memory textarea{background:#08091e;color:#fff;border:1px solid #7665a5;border-radius:6px;user-select:text;resize:vertical;font:inherit;padding:12px;width:100%}
 #memory .toggle,.toggle{display:flex;gap:9px;align-items:center;min-height:44px} .toggle input{width:21px;height:21px;accent-color:var(--mint);flex:none}
 #memory{border-top:3px solid var(--orange)}#memory .actions button{font-size:14px}
+#micIndicator{pointer-events:auto;min-height:44px;color:#fff;cursor:pointer}
+#speechControls:not([hidden]){position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:7}
+#speechControls button,#sendVoice{padding:10px 14px;min-height:44px;background:#161234;border:1px solid #4afadf;color:#fff;font:600 15px system-ui;border-radius:8px;white-space:nowrap}
+#sendVoice{width:100%}#voice p{font-size:14px}
 </style>
 </head>
 <body data-sleep-seconds="120">
@@ -173,6 +177,11 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 </details>
 </section>
 <section id="noMetrics" class="tile"><h2>Saúde do tablet</h2><p>Bateria e temperatura indisponíveis. Monitoramento local desativado.</p></section>
+<section class="tile" id="voice"><h2>Voz · português BR</h2>
+<p id="recognitionInfo">Segure a Sagi por 0,6 s para falar. O navegador pode enviar áudio a terceiros. Revise a pergunta antes de enviar.</p>
+<label class="toggle"><input type="checkbox" id="speakReplies">Falar respostas neste aparelho</label>
+<p id="speakerInfo"></p><button id="forgetVoice">Parar e revogar escuta da página</button>
+</section>
 <section class="tile" id="memory">
 <h2>Memória e atividades</h2>
 <p id="memoryInfo" role="status">Inicie com --estado-local para usar notas privadas.</p>
@@ -242,8 +251,9 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 </svg>
 
 </div>
-<form id="entry" hidden><label id="route" for="question">Pedido local</label><input autocomplete="off" placeholder="Pergunte à Sagi e pressione Enter" maxlength="700" id="question" enterkeyhint="send"></form>
-<div id="micIndicator" role="status" aria-live="polite" hidden>Microfone ativo · ouvindo</div>
+<form id="entry" hidden><label id="route" for="question">Pedido local</label><input autocomplete="off" placeholder="Pergunte à Sagi e pressione Enter" maxlength="700" id="question" enterkeyhint="send"><button id="sendVoice" hidden>Enviar transcrição revisada</button></form>
+<button type="button" id="micIndicator" aria-live="polite" hidden>Microfone ativo · Parar</button>
+<div id="speechControls" hidden><button id="stopSpeech">Parar fala</button><button id="muteSpeech">Silenciar</button></div>
 <div id="caption" role="status" aria-live="polite"></div>
 </div>
 <script>
@@ -256,6 +266,45 @@ const companionMode=document.body.dataset.desktop==='true';
 const sleepSetting=Number(document.body.getAttribute?document.body.getAttribute('data-sleep-seconds'):NaN);
 const sleepSeconds=Number.isFinite(sleepSetting)&&sleepSetting>=30&&sleepSetting<=3600?sleepSetting:120;
 const Voice=window.SpeechRecognition || window.webkitSpeechRecognition;
+const synthesis=window.speechSynthesis;
+let spoken=null,voiceTimer=0,localVoice=null;
+function voices(){
+ localVoice=synthesis&&window.SpeechSynthesisUtterance&&synthesis.getVoices().find(v=>v.localService&&/^pt[-_]BR$/i.test(v.lang));
+ $('speakReplies').disabled=!localVoice;
+ if(!localVoice)$('speakReplies').checked=false;
+ $('speakerInfo').textContent=localVoice?'Voz local pt-BR · '+(localVoice.name||'sistema'):'Voz local pt-BR indisponível. Respostas em texto.';
+}
+function stopSpeech(){
+ clearTimeout(voiceTimer);$('speechControls').hidden=true;
+ if(spoken){spoken=null;talking=0;synthesis.cancel()}
+}
+function readReply(text){
+ if(!$('speakReplies').checked||!localVoice||document.hidden)return;
+ stopSpeech();
+ const u=new window.SpeechSynthesisUtterance(text);spoken=u;u.lang='pt-BR';u.voice=localVoice;
+ $('speechControls').hidden=false;
+ const finish=error=>{
+  if(spoken!==u)return;
+  stopSpeech();clearTimeout(noteTimeout);noteTimeout=setTimeout(()=>notice('',1),6000);
+  if(error){$('speakReplies').checked=false;caption.textContent+='\nVoz indisponível. Continue por texto.'}
+ };
+ u.onend=()=>finish(false);u.onerror=()=>finish(true);
+ u.onstart=()=>{if(spoken===u){clearTimeout(noteTimeout);clearTimeout(voiceTimer);voiceTimer=setTimeout(()=>finish(true),120000)}};
+ voiceTimer=setTimeout(()=>finish(true),5000);
+ try{synthesis.speak(u)}catch(e){finish(true)}
+}
+$('speakReplies').addEventListener('change',stopSpeech);
+$('stopSpeech').addEventListener('click',stopSpeech);
+$('muteSpeech').addEventListener('click',()=>{$('speakReplies').checked=false;stopSpeech()});
+$('forgetVoice').addEventListener('click',()=>{cancelVoice();voiceOK=false;pending=0;report();$('recognitionInfo').textContent='Escuta desligada. O próximo uso exige confirmação.'});
+$('micIndicator').addEventListener('click',()=>{cancelVoice();notice('Microfone desligado.')});
+for(const id of ['voice','speechControls','micIndicator']){
+ $(id).addEventListener('keydown',e=>{if(id==='voice'||['Enter',' '].includes(e.key))e.stopPropagation()});
+ $(id).addEventListener('pointerdown',e=>e.stopPropagation());
+}
+if(synthesis?.addEventListener)synthesis.addEventListener('voiceschanged',voices);
+voices();
+
 const now=()=>performance.now(), boot=now();
 let lab=false, listener=null, voiceOK=false, pending=0, noteTimeout, stopTimeout, holdTimer;
 let frameTime=0,frames=0, sample=now(),fps=0, wink=0, joy=0, curious=0, talking=0, sleeping=false;
@@ -268,7 +317,7 @@ function deriveAvatarState(t=now()){
  if(sleeping)return 'sleep';
  if(avatarEvent==='disconnected')return 'disconnected';
  if(t<surpriseUntil)return 'surprised';
- if(t<talking)return 'responding';
+ if(spoken||t<talking)return 'responding';
  if(t<joy)return 'happy';
  if(t<curious)return 'curious';
  return 'idle';
@@ -293,8 +342,8 @@ function notice(text,ms=2300,live=false){
  caption.className='on'+(live?' live':'');
  if(ms)noteTimeout=setTimeout(()=>{caption.className='';caption.textContent=''},ms);
 }
-function reply(text,ms=2300){
- talking=now()+Math.min(1750,text.length*55);joy=now()+1000;notice(text,ms);
+function reply(text,ms=2300,say=true){
+ talking=now()+Math.min(1750,text.length*55);joy=now()+1000;notice(text,ms);if(say)readReply(text);
 }
 const pad=n=>('0'+n).slice(-2);
 let metricsTimer = null;
@@ -654,7 +703,7 @@ function scene(open){
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
  if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device();if(memoryEnabled)memoryAction()}else{stopMetrics();stopSettings()}
  gazeExpiry=0;tx=0;ty=0;
- reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100);
+ stopSpeech();reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100,false);
 }
 function aim(a,b){
  const box=sprite.getBoundingClientRect();
@@ -783,10 +832,12 @@ let activeBackend=backend;
 let settingsRequest=null, settingsSerial=0, settingsBusy=false;
 let busy=false;
 function hideEntry(){
+ $('sendVoice').hidden=true;
  attachment=null;
  $('entry').hidden=true;$('question').blur();resetSleep();
 }
 function typeHere(){
+ stopSpeech();
  attachment=null;
  if(busy)return;
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
@@ -828,7 +879,7 @@ async function ask(text,localRetry=false,note=null){
  finally{clearTimeout(timeout);if(request===requestId){busy=false;chatController=null;resetSleep()}}
 }
 
-function command(phrase,note=null){
+function command(phrase,note=null,fromVoice=false){
  clearTimeout(sleepTimer);sleeping=false;avatarEvent='idle';resetSleep();
  let s=phrase.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').trim();
  s=s.replace(/^sagi[ ,]+/,'').trim();
@@ -840,6 +891,10 @@ function command(phrase,note=null){
  }
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
  else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
+ else if(fromVoice&&activeBackend){
+  typeHere();$('route').textContent='Transcrição · revise antes de enviar a '+activeBackend;
+  $('question').value=phrase.slice(0,700);$('sendVoice').hidden=false;
+ }
  else if(activeBackend)ask(phrase,false,note);
  else notice('Ouvi “'+phrase.slice(0,65)+'”. Tente “abrir painel” ou “voltar”.',4000);
 }
@@ -849,6 +904,7 @@ function cancelVoice(){
  report();if(!busy&&$('entry').hidden)resetSleep();
 }
 function listen(){
+ stopSpeech();
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  if(busy){notice('Ainda estou pensando…');return}
  if(listener){cancelVoice();notice('Parei de ouvir.');return}
@@ -859,9 +915,12 @@ function listen(){
  }
  voiceOK=true;
  let r;
- const fail=()=>{
+ const fail=error=>{
   cancelVoice();
-  notice('Não consegui ouvir. Confira o microfone e a conexão ou deslize para cima.',4200);
+  const msg=({'not-allowed':'Permissão de microfone negada. Use texto ou confira o navegador.',
+   'service-not-allowed':'Permissão de reconhecimento negada. Use texto.',network:'Falha de rede no reconhecimento. Use texto.',
+   'no-speech':'Não ouvi fala. Use texto ou tente novamente.'})[error];
+  notice(msg||'Não consegui ouvir. Confira o microfone ou use texto.',5500);
  };
  try{
   r=new Voice();listener=r;$('micIndicator').hidden=false;r.lang='pt-BR';r.continuous=false;r.interimResults=false;r.maxAlternatives=1;
@@ -869,15 +928,16 @@ function listen(){
   r.onresult=e=>{
    if(listener!==r)return;
    const text=e.results[0][0].transcript;
-   cancelVoice();command(text);
+   cancelVoice();command(text,null,true);
   };
-  r.onerror=()=>{if(listener===r)fail()};
+  r.onerror=e=>{if(listener===r)fail(e?.error)};
   r.onend=()=>{if(listener===r){cancelVoice();notice('Não ouvi o pedido. Segure para tentar de novo.')}};
   notice('Ativando o microfone…',0,true);r.start();
   stopTimeout=setTimeout(()=>{if(listener===r)fail()},12000);
  }catch(e){fail()}
 }
 function tap(){
+ if(spoken){stopSpeech();return}
  if(sleeping){sleeping=false;clearTimeout(sleepTimer);setAvatarEvent('wake');reply('Tô aqui!');resetSleep();return}
  sleeping=false;avatarEvent='idle';resetSleep();
  if(listener){cancelVoice();notice('Microfone desligado.');resetSleep();return}
@@ -897,7 +957,7 @@ function tap(){
 world.addEventListener('contextmenu',e=>e.preventDefault());
 world.addEventListener('pointerdown',e=>{
  resetSleep();
- if(e.target===caption||e.target===$('question')||e.target===$('entry'))return;
+ if(e.target===$('sendVoice')||e.target===caption||e.target===$('question')||e.target===$('entry'))return;
  if(!$('entry').hidden){hideEntry();return}
  if(!e.isPrimary||e.button!==0||(lab&&!sprite.contains(e.target)))return;
  press={id:e.pointerId,x:e.clientX,y:e.clientY,held:false};
@@ -926,13 +986,13 @@ document.addEventListener('keydown',e=>{
  if(e.key==='/'){e.preventDefault();typeHere();return}
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';resetSleep();
- if(e.key==='Escape'){if(chatController){requestId++;chatController.abort();chatController=null;busy=false;resetSleep();notice('Pedido cancelado. O provedor pode ainda processá-lo.',6500)}else if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
+ if(e.key==='Escape'){if(spoken)stopSpeech();else if(chatController){requestId++;chatController.abort();chatController=null;busy=false;resetSleep();notice('Pedido cancelado. O provedor pode ainda processá-lo.',6500)}else if(listener){cancelVoice();notice('Parei de ouvir.')}else if(lab)scene(false)}
  if(e.key.toLowerCase()==='h'){cancelVoice();scene(!lab)}
  if(e.key.toLowerCase()==='v')listen();
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){attachment=null;lastTurn='';$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ if(document.hidden){stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
  else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};
