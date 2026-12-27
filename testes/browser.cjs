@@ -22,6 +22,8 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import sagi
 from sagi import server, Unavailable
+os.environ['GROQ_API_KEY']='synthetic-groq-browser'
+os.environ.pop('GEMINI_API_KEY',None)
 class Fake:
  label = 'SIMULADO - fixture local'
  mode = 'offline'
@@ -422,6 +424,20 @@ async function settingsFlow(browser,serverState,failures){
   }
   await page.close();
  }
+ const pg=await browser.newPage({viewport:{width:390,height:844}});
+ pg.setDefaultTimeout(5000);pg.on('pageerror',e=>failures.push(e.message));
+ const field=id=>pg.locator('#'+id),has=(id,text)=>pg.waitForFunction(([i,s])=>document.getElementById(i).textContent.includes(s),[id,text]);
+ await pg.goto(`http://127.0.0.1:${serverState.port}/`);await pg.keyboard.press('h');await has('settingsActive','Local');
+ await field('settingsMode').selectOption('gemini');await field('trialConfirmed').check();await field('settingsApply').click();await has('settingsStatus','Chave Gemini ausente');
+ await field('settingsMode').selectOption('groq');await field('settingsCustom').fill('test-groq');
+ await field('addProfile').click();await has('settingsStatus','Perfil salvo');
+ await field('trialConfirmed').check();await field('settingsApply').click();await has('settingsActive','GroqCloud');
+ pg.once('dialog',d=>d.accept());await field('profileTest').click();await has('profileResult','Texto recebido');
+ await field('allowLocal').check();await has('settingsStatus','Preferência atualizada');
+ await field('settingsMode').selectOption('offline');await field('settingsApply').click();await has('settingsActive','Local');
+ await field('settingsMode').selectOption('groq');assert.equal(await field('settingsModel').inputValue(),'test-groq');
+ pg.once('dialog',d=>d.accept());await field('removeProfile').click();await has('settingsStatus','Perfil removido');
+ await pg.close();
  let noKey=await startServer(0,false);
  try{
   const p=await browser.newPage({viewport:{width:390,height:844}});await p.goto(`http://127.0.0.1:${noKey.port}/`);await p.keyboard.press('h');

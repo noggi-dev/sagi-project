@@ -1,4 +1,4 @@
-"""Sagi 0.3. Ponte local de texto, um provedor por processo. Python 3.10+."""
+"""Sagi. Ponte local de texto com um provedor ativo por vez. Python 3.10+."""
 import argparse
 from contextlib import closing, contextmanager
 import getpass
@@ -74,14 +74,14 @@ def post(url, payload, headers, timeout=90):
                 raise Unavailable('Tempo de resposta NVIDIA esgotado; sem troca de provedor.')
             raise Unavailable('Falha de rede NVIDIA; sem troca de provedor.')
         raise Unavailable('Verifique o Ollama local.' if url == LOCAL else
-                          'Confira a internet e a disponibilidade do serviço gratuito.')
+                          'Confira a internet e a disponibilidade do serviço.')
     except (OSError, ValueError):
         if url == NVIDIA:
             if isinstance(sys.exc_info()[1], TimeoutError):
                 raise Unavailable('Tempo de resposta NVIDIA esgotado; sem troca de provedor.')
             raise Unavailable('Falha de rede NVIDIA; sem troca de provedor.')
         raise Unavailable('Verifique o Ollama local.' if url == LOCAL else
-                          'Confira a internet e a disponibilidade do serviço gratuito.')
+                          'Confira a internet e a disponibilidade do serviço.')
 
 
 def codex(text):
@@ -115,16 +115,36 @@ def validate_nvidia_model(model):
     return model
 
 
+ENDPOINTS = {'nvidia': NVIDIA, 'ollama': LOCAL, 'openrouter': ROUTER,
+             'groq': 'https://api.groq.com/openai/v1/chat/completions',
+             'gemini': 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'}
+NAMES = {'nvidia':'NVIDIA', 'ollama':'Ollama', 'openrouter':'OpenRouter', 'groq':'GroqCloud', 'gemini':'Gemini'}
+SUGGESTED = {'openrouter': ('openrouter/free',), 'ollama': MODELS, 'gemini': ('gemini-3.1-flash-lite',),
+             'nvidia': (NVIDIA_MODEL,'nvidia/nemotron-3.5-bolt-e4b'), 'groq': ()}
+
+
+def validate_model(mode, model):
+    if not isinstance(model, str) or not 1 <= len(model) <= 128 or '..' in model:
+        raise ValueError('ID inválido.')
+    if mode == 'nvidia':
+        return validate_nvidia_model(model)
+    if mode == 'ollama' and model in MODELS:
+        return model
+    if mode == 'openrouter' and (model == 'openrouter/free' or re.fullmatch(r'[\w.-]+/[\w.-]+:free',model,re.ASCII)):
+        return model
+    if mode in ('gemini','groq') and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*(/[a-zA-Z0-9._-]+)?', model):
+        return model
+    raise ValueError('Provedor ou modelo não permitido.')
+
+
 class Provider:
     def __init__(self, mode, model=None, key=None):
-        if mode not in ('ollama', 'openrouter', 'codex', 'offline', 'nvidia'):
-            raise ValueError('Configuração não permitida.')
-        if mode == 'nvidia':
-            model = validate_nvidia_model(NVIDIA_MODEL if model is None else model)
+        if mode in ('offline','codex'):
+            if model is not None:
+                raise ValueError('Este modo não aceita modelo.')
         else:
-            model = MODELS[1] if model is None else model
-            if model not in MODELS:
-                raise ValueError('Configuração não permitida.')
+            default = {'openrouter':'openrouter/free','nvidia':NVIDIA_MODEL,'ollama':MODELS[1]}.get(mode)
+            model = validate_model(mode, default if model is None else model)
         if mode == 'nvidia':
             key = os.getenv('NVIDIA_API_KEY') if key is None else key
             if key is not None and (not isinstance(key, str) or not key
@@ -132,9 +152,10 @@ class Provider:
                 raise ValueError('Chave NVIDIA inválida.')
         self.mode, self.model, self.key = mode, model, key
         self.trial_confirmed = os.getenv('NVIDIA_TRIAL_CONFIRMED') == '1'
-        self.label = {'ollama': 'Ollama · '+model, 'openrouter': 'OpenRouter · gratuito',
-                      'codex': 'Codex · confirmar no notebook', 'offline': 'Local · sem modelo',
-                      'nvidia': 'NVIDIA · '+model}[mode]
+        if mode in NAMES:
+            self.label = NAMES[mode]+' · '+model
+        else:
+            self.label = 'Codex · confirmar no notebook' if mode == 'codex' else 'Local · sem modelo'
 
     def reply(self, text):
         if self.mode == 'offline':
@@ -145,12 +166,11 @@ class Provider:
                                       think=False, keep_alive=0,
                                       options=dict(num_ctx=2048, num_predict=240, num_thread=2)), {})
             return result['message']['content']
-        if self.mode == 'openrouter':
+        if self.mode in ('openrouter','groq','gemini'):
             if not self.key:
                 raise Unavailable('Chave ausente.')
-            result = post(ROUTER, dict(model='openrouter/free', messages=messages,
-                                        max_tokens=320, stream=False),
-                          {'Authorization': 'Bearer '+self.key})
+            result = post(ENDPOINTS[self.mode], dict(model=self.model, messages=messages,
+                          max_tokens=320, stream=False), {'Authorization': 'Bearer '+self.key},timeout=30)
             return result['choices'][0]['message']['content']
         if self.mode == 'nvidia':
             if not self.trial_confirmed:
@@ -222,13 +242,40 @@ def read_metrics(started):
 
 
 NVIDIA_MODELS = ({'id': NVIDIA_MODEL, 'name': 'Lightning'},
-                 {'id': 'nvidia/nemotron-3.5-bolt-e4b', 'name': 'Bolt E4B'})
+                 {'id': SUGGESTED['nvidia'][1], 'name': 'Bolt E4B'})
 
 
 def settings_data(provider, key):
     return {'mode': provider.mode, 'model': None if provider.mode == 'offline' else provider.model,
             'label': provider.label,
             'nvidia': {'key_configured': bool(key), 'models': list(NVIDIA_MODELS)}}
+
+
+def profile_data(api):
+    return {'providers': {mode:{'name':NAMES[mode], 'endpoint':url,
+            'configured': bool(api.private_key if mode=='nvidia' else api.keys.get(mode)),
+            'suggested':SUGGESTED[mode], 'saved':sorted(api.profiles[mode])}
+            for mode,url in ENDPOINTS.items()}, 'fallback':api.fallback,
+            'status':api.statuses.get(api.provider.label)}
+
+
+def invoke(api, provider, text):
+    start = time.monotonic()
+    error = ''
+    try:
+        result = provider.reply(text)
+        if not isinstance(result,str) or not result.strip():
+            raise Unavailable('O provedor não retornou texto.')
+        return result.strip()[:1800]
+    except Unavailable as exc:
+        error = str(exc)
+        raise
+    except (KeyError, IndexError, ValueError, TypeError, EOFError, OSError):
+        error = 'Resposta inválida ou terminal fechado.'
+        raise Unavailable(error) from None
+    finally:
+        api.statuses[provider.label] = {'ok':not error, 'error':error, 'at':int(time.time()),
+                                        'ms':round((time.monotonic()-start)*1000)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -257,15 +304,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') in self.server.hosts
 
     def do_GET(self):
-        if self.path in ('/settings', '/device'):
+        if self.path in ('/settings', '/device','/profiles'):
             origin = self.headers.get('Origin')
             if (not self.local() or self.headers.get('X-Sagi') != self.server.session
                     or (origin is not None and origin != 'http://' + self.headers.get('Host', ''))):
                 return self.send_data(403, {'error': 'Acesso local recusado.'})
             if self.path == '/device':
                 return self.send_data(200, self.server.link.snapshot()) if self.server.link else self.send_data(404, {})
+            if self.path == '/profiles':
+                return self.send_data(200,profile_data(self.server))
             provider = self.server.provider
-            return self.send_data(200, settings_data(provider, self.server.private_key))
+            return self.send_data(200, dict(settings_data(provider,self.server.private_key), profiles=profile_data(self.server)))
         if self.path == '/metrics' and self.server.startup_count is not None:
             origin = self.headers.get('Origin')
             if (not self.local() or self.headers.get('X-Sagi') != self.server.session
@@ -286,6 +335,36 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(404, {})
         self.send_data(200, self.server.page, 'text/html')
 
+    def profiles(self, body):
+        api = self.server
+        if self.headers.get('X-Sagi-Provider') != api.provider.label:
+            return self.send_data(409, {'error':'Provedor alterado. Reabra o painel.'})
+        if body == {'action':'test'} and api.provider.mode in ENDPOINTS:
+            try:
+                invoke(api, api.provider, 'Responda apenas: OK.')
+            except Unavailable:
+                pass
+        elif set(body)=={'action','enabled'} and body['action']=='fallback' and type(body['enabled']) is bool:
+            api.fallback = body['enabled']
+        elif set(body)=={'action','mode','model'} and body['action'] in ('add','remove'):
+            mode = body['mode']
+            if not isinstance(mode,str):
+                raise ValueError()
+            model = validate_model(mode,body['model'])
+            saved = api.profiles[mode]
+            if body['action']=='remove':
+                if (api.provider.mode,api.provider.model)==(mode,model):
+                    return self.send_data(409,{'error':'Aplique outro modelo antes de remover este perfil.'})
+                saved.discard(model)
+                api.statuses.pop(NAMES[mode]+' · '+model,None)
+            elif sum(map(len,api.profiles.values())) < 32:
+                saved.add(model)
+            else:
+                return self.send_data(409,{'error':'Limite de 32 perfis por sessão.'})
+        else:
+            raise ValueError()
+        self.send_data(200, profile_data(api))
+
     def update_settings(self, body):
         if self.path == '/settings/key':
             if set(body) != {'key'}:
@@ -299,22 +378,23 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if body == {'mode': 'offline'}:
                 requested = Provider('offline')
-            elif (set(body) == {'mode', 'model', 'trial_confirmed'} and body['mode'] == 'nvidia'
+            elif (set(body) == {'mode', 'model', 'trial_confirmed'} and isinstance(body['mode'],str) and body['mode'] in ENDPOINTS
                   and body['trial_confirmed'] is True):
-                model = validate_nvidia_model(body['model'])
-                key = self.server.private_key
-                if not isinstance(key, str) or not re.fullmatch(r'[!-~]+', key):
-                    return self.send_data(503, {'error': 'Chave NVIDIA ausente ou inválida. Configure-a no painel.'})
-                requested = Provider('nvidia', model, key=key)
+                mode = body['mode']
+                model = validate_model(mode, body['model'])
+                key = self.server.private_key if mode=='nvidia' else self.server.keys.get(mode)
+                if mode!='ollama' and (not isinstance(key,str) or not re.fullmatch(r'[!-~]+',key)):
+                    return self.send_data(503, {'error':f'Chave {NAMES[mode]} ausente ou inválida no servidor.'})
+                requested = Provider(mode, model, key=key)
                 requested.trial_confirmed = True
             else:
                 raise ValueError()
             self.server.provider = requested
             self.server.page = self.server.render_page(requested.label).encode()
-        self.send_data(200, settings_data(self.server.provider, self.server.private_key))
+        self.send_data(200, dict(settings_data(self.server.provider,self.server.private_key), profiles=profile_data(self.server)))
 
     def do_POST(self):
-        if self.path in ('/settings', '/settings/key', '/device'):
+        if self.path in ('/settings', '/settings/key', '/device', '/profiles'):
             if (not self.local() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
                     or self.headers.get('X-Sagi') != self.server.session
                     or self.headers.get_content_type() != 'application/json'):
@@ -337,6 +417,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.gate.acquire(False):
                     return self.send_data(409, {'error': 'Há outra operação em andamento.'})
                 try:
+                    if self.path == '/profiles':
+                        return self.profiles(body)
                     return self.update_settings(body)
                 finally:
                     self.server.gate.release()
@@ -352,7 +434,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 6000:
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
-            if not isinstance(body, dict) or set(body) != {'text'} or not isinstance(body['text'], str):
+            if (not isinstance(body, dict) or set(body)-{'text','local_retry'} or not isinstance(body.get('text'), str)
+                    or ('local_retry' in body and body['local_retry'] is not True)):
                 raise ValueError()
             text = body['text'].strip()
             if not 1 <= len(text) <= 700:
@@ -366,10 +449,14 @@ class Handler(BaseHTTPRequestHandler):
             expected = self.headers.get('X-Sagi-Provider')
             if expected is not None and expected != self.server.provider.label:
                 return self.send_data(409, {'error': 'O modelo/provedor foi alterado em outra aba.'})
-            answer = self.server.provider.reply(text)
-            if not isinstance(answer, str) or not answer.strip():
-                raise Unavailable('O provedor não retornou texto.')
-            self.send_data(200, {'answer': answer.strip()[:1800]})
+            provider = self.server.provider
+            if body.get('local_retry'):
+                if (not self.server.fallback or expected != provider.label or provider.mode not in ENDPOINTS
+                        or provider.mode=='ollama'):
+                    return self.send_data(400, {'error':'Alternativa local desativada.'})
+                provider = Provider('ollama')
+            answer = invoke(self.server,provider,text)
+            self.send_data(200, {'answer': answer})
         except Unavailable as exc:
             self.send_data(503, {'error': str(exc)})
         except (KeyError, IndexError, ValueError, TypeError, EOFError):
@@ -488,6 +575,12 @@ def server(provider, port=8765, estado_local=None, link=None):
     http.hosts = {f'{h}:{http.server_port}' for h in ('localhost', '127.0.0.1')}
     http.provider, http.gate = provider, threading.Lock()
     http.private_key = provider.key if provider.mode == 'nvidia' else os.getenv('NVIDIA_API_KEY')
+    http.keys = {m:os.getenv(m.upper()+'_API_KEY') for m in ('groq','gemini','openrouter')}
+    if provider.mode in http.keys:
+        http.keys[provider.mode] = provider.key
+    http.profiles = {mode:set() for mode in ENDPOINTS}
+    http.statuses = {}
+    http.fallback = False
     http.session = secrets.token_hex(20)
     def render_page(label):
         page = template.replace("const backend=''; // SAGI_PROVIDER",

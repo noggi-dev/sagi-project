@@ -57,7 +57,7 @@ class NvidiaProvider(unittest.TestCase):
             with self.subTest(model=bad), self.assertRaises(ValueError):
                 sagi.Provider('nvidia', bad)
         self.assertEqual(sagi.Provider('ollama').model, 'qwen3:1.7b')
-        self.assertEqual(sagi.Provider('openrouter').model, 'qwen3:1.7b')
+        self.assertEqual(sagi.Provider('openrouter').model, 'openrouter/free')
         for key in ('', ' key', 'key\nsecret', 'key\x7f'):
             with self.subTest(key=repr(key)), self.assertRaises(ValueError):
                 sagi.Provider('nvidia', key=key)

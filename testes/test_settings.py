@@ -45,7 +45,7 @@ class SettingsHTTP(unittest.TestCase):
         self.api.private_key = 'sensitive-private-key'
         status, data = self.settings()
         self.assertEqual(status, 200)
-        self.assertEqual(set(data), {'mode', 'model', 'label', 'nvidia'})
+        self.assertEqual(set(data), {'mode', 'model', 'label', 'nvidia','profiles'})
         self.assertEqual(data['mode'], 'offline')
         self.assertIsNone(data['model'])
         self.assertEqual(data['nvidia'], {'key_configured': True, 'models': [

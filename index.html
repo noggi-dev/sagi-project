@@ -84,7 +84,7 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 #settings form:not([hidden]){display:grid;gap:12px;min-width:0}#settings label{display:grid;gap:6px;color:#bebbd6;font-size:14px}
 #settings select,#settings input,#settings button{min-width:0;width:100%;min-height:44px;padding:9px 12px;border:1px solid #4d496e;border-radius:10px;background:#09091e;color:#f5f5fc;font:inherit;overflow-wrap:anywhere}
 #settings input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:#45fbe2}
-#settings .confirm{display:flex;align-items:center;gap:10px}#settings :focus-visible{outline:2px solid #45fbe2;outline-offset:2px}
+#settings .confirm:not([hidden]){display:flex;align-items:center;gap:10px}#settings :focus-visible{outline:2px solid #45fbe2;outline-offset:2px}
 #settings button{background:#211557;border-color:#45fbe2;color:#45fbe2;font-weight:700;cursor:pointer}
 #settings button:disabled{opacity:.55;cursor:not-allowed}#settingsStatus{font-size:14px;margin:4px 0;overflow-wrap:anywhere}
 #settings p{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
@@ -137,12 +137,17 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 <label for="settingsMode">Modo</label>
 <select id="settingsMode"><option value="offline">Offline</option><option value="nvidia">NVIDIA</option></select>
 <p>Sugestões locais; confirme acesso e gratuidade no catálogo da sua conta.</p>
-<label for="settingsModel">Modelo sugerido</label>
+<p id="profileInfo"></p>
+<label id="modelLabel" for="settingsModel">Modelo</label>
 <select id="settingsModel"><option value="">Carregando modelos…</option></select>
-<label id="customModelLabel" for="settingsCustom" hidden>ID NVIDIA</label><input id="settingsCustom" type="text" autocomplete="off" maxlength="128" placeholder="nvidia/ID" hidden>
-<label class="confirm" for="trialConfirmed"><input id="trialConfirmed" type="checkbox">Confirmei que este modelo está disponível sem cobrança na minha conta</label>
+<label id="customModelLabel" for="settingsCustom" hidden>ID do modelo</label><input id="settingsCustom" type="text" autocomplete="off" maxlength="128" placeholder="nvidia/ID" hidden>
+<div class="actions" id="profileActions"><button id="addProfile" type="button">Salvar perfil</button><button id="removeProfile" type="button">Remover perfil</button></div>
+<label class="confirm" id="confirmCost" for="trialConfirmed"><input id="trialConfirmed" type="checkbox">Confirmei que este modelo está disponível sem cobrança na minha conta</label>
 <button id="settingsApply" type="submit">Aplicar escolha</button>
 <p id="settingsStatus" role="status" aria-live="polite"></p>
+<button id="profileTest" type="button">Testar modelo ativo</button>
+<p id="profileResult" role="status"></p>
+<label class="confirm"><input id="allowLocal" type="checkbox">Em falhas, oferecer nova tentativa com Ollama local (qwen3:1.7b). Sempre perguntar.</label>
 <button id="settingsTalk" type="button">Conversar com a Sagi</button>
 </form>
 </section>
@@ -458,14 +463,82 @@ $('devices').addEventListener('keydown',event=>event.stopPropagation());
 
 function stopSettings(){$('nvidiaKey').value='';settingsSerial++;if(settingsRequest)settingsRequest.abort();settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=false}
 function updateSettingsModel(){
- const custom=$('settingsModel').value==='custom';$('customModelLabel').hidden=!custom;$('settingsCustom').hidden=!custom;
+ const custom=!!catalog[$('settingsMode').value]&&$('settingsModel').value==='custom';$('customModelLabel').hidden=!custom;$('settingsCustom').hidden=!custom;
  $('settingsCustom').required=custom;
 }
-function renderSettingsModels(models){
- const select=$('settingsModel');select.textContent='';
- for(const item of models){const option=document.createElement('option');option.value=item.id;option.textContent=item.name;select.appendChild(option)}
- const custom=document.createElement('option');custom.value='custom';custom.textContent='Outro ID NVIDIA';select.appendChild(custom);
+let catalog={}, activeMode='offline', fallbackAllowed=false;
+function configureProviders(data){
+ const profiles=data.profiles;
+ catalog=profiles?.providers||{nvidia:{name:'NVIDIA',suggested:data.nvidia.models.map(m=>m.id),saved:[]}};
+ catalog.nvidia.names=data.nvidia.models;
+ activeMode=data.mode;
+ const select=$('settingsMode');select.textContent='';
+ for(const [value,label] of [['offline','Offline'],...Object.entries(catalog).map(([v,p])=>[v,p.name])]){
+  const option=document.createElement('option');option.value=value;option.textContent=label;select.appendChild(option);
+ }
+ if(activeMode!=='offline'&&!catalog[activeMode]){
+  const other=document.createElement('option');other.value='other';other.textContent='Configuração inicial · '+data.label;other.disabled=true;select.appendChild(other);
+ }
+ select.value=activeMode==='offline'||catalog[activeMode]?activeMode:'other';
+ renderModels(data.model);
+ showProfileStatus(profiles);
 }
+function showProfileStatus(profiles){
+ const status=profiles?.status;
+ $('profileTest').disabled=!catalog[activeMode];
+ $('profileResult').textContent=status?(status.ok?'Texto recebido':status.error)+' · '+status.ms+' ms · '+sampleTime(status.at):'Sem teste para o modelo ativo.';
+ fallbackAllowed=!!profiles?.fallback;$('allowLocal').checked=fallbackAllowed;
+}
+function currentModel(){return $('settingsModel').value==='custom'?$('settingsCustom').value.trim():$('settingsModel').value}
+function renderModels(model){
+ const mode=$('settingsMode').value,selected=catalog[mode],profile=selected||catalog.nvidia;
+ if(!profile)return;
+ const select=$('settingsModel');select.textContent='';
+ const ids=[...new Set([...profile.saved,...profile.suggested])];
+ for(const id of ids){const opt=document.createElement('option');opt.value=id;opt.textContent=(profile.saved.includes(id)?'Salvo · ':'')+(profile.names?.find(m=>m.id===id)?.name||id);select.appendChild(opt)}
+ if(mode!=='ollama'){
+  const custom=document.createElement('option');custom.value='custom';custom.textContent='Outro ID · '+profile.name;select.appendChild(custom);
+ }
+ select.value=model&&selected?(ids.includes(model)?model:'custom'):ids[0]||'custom';
+ $('settingsCustom').value=select.value==='custom'&&selected?model||'':'';
+ $('settingsCustom').placeholder=mode==='openrouter'?'autor/modelo:free':mode==='nvidia'?'nvidia/ID':'ID exato do catálogo';
+ $('profileInfo').textContent=selected?'Texto · '+profile.endpoint+' · '+(mode==='ollama'?'Servidor no aparelho. Sem chave.':(profile.configured?'Chave configurada.':'Chave ausente. Configure '+mode.toUpperCase()+'_API_KEY no servidor.')+' Cota da conta não verificada.'):'Escolha um provedor. OpenAI API bloqueada por custo. Codex exige terminal interativo.';
+ for(const id of ['settingsModel','modelLabel','profileActions','confirmCost'])$(id).hidden=!selected;
+ $('confirmCost').hidden=!selected||mode==='ollama';
+ $('keyForm').hidden=!['offline','nvidia'].includes(mode);
+ settingsChanged();
+}
+async function editProfile(action){
+ if(settingsBusy||settingsRequest||busy)return;
+ const mode=$('settingsMode').value,model=currentModel();
+ if(action==='test'&&!window.confirm('Enviar “Responda apenas: OK.” para '+activeBackend+'? Pode consumir cota. Nenhuma memória será enviada.'))return;
+ const body=action==='test'?{action}:action==='fallback'?{action,enabled:$('allowLocal').checked}:{action,mode,model};
+ if(action==='remove'&&!window.confirm('Remover o perfil '+model+' desta sessão?'))return;
+ const controller=new AbortController();settingsRequest=controller;settingsBusy=true;
+ const serial=++settingsSerial,timeout=setTimeout(()=>controller.abort(),95000);
+ setSettingsStatus(action==='test'?'Testando '+activeBackend+'…':'Atualizando…');
+ try{
+  const data=await localRequest('/profiles',body,controller.signal);
+  if(serial!==settingsSerial)return;
+  showProfileStatus(data);
+  if(action==='add'||action==='remove'){
+   for(const [id,p] of Object.entries(data.providers))catalog[id].saved=p.saved;
+   renderModels(action==='add'?model:null);
+  }
+  setSettingsStatus(({add:'Perfil salvo nesta sessão.',remove:'Perfil removido.',fallback:'Preferência atualizada.',test:'Teste concluído. Confira o resultado.'})[action]);
+ }catch(e){if(serial===settingsSerial){$('allowLocal').checked=fallbackAllowed;setSettingsStatus(e.message)}}
+ finally{clearTimeout(timeout);if(serial===settingsSerial){settingsRequest=null;settingsBusy=false;settingsChanged()}}
+}
+async function localRequest(path,body,signal){
+ const response=await fetch(path,{method:'POST',mode:'same-origin',redirect:'error',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify(body),signal});
+ const data=await response.json();
+ if(!response.ok)throw new Error(data.error||'Reabra a página e confira o estado.');
+ return data;
+}
+$('addProfile').addEventListener('click',()=>editProfile('add'));
+$('removeProfile').addEventListener('click',()=>editProfile('remove'));
+$('profileTest').addEventListener('click',()=>editProfile('test'));
+$('allowLocal').addEventListener('change',()=>editProfile('fallback'));
 function settingsChanged(){ $('trialConfirmed').checked=false;updateSettingsModel();$('settingsApply').disabled=settingsBusy||$('settingsMode').value==='other' }
 function showKeyState(data){
  const present=data.nvidia.key_configured,active=data.mode==='nvidia';
@@ -487,36 +560,24 @@ async function loadSettings(){
   if(serial!==settingsSerial||!lab||document.hidden)return;
   if(!response.ok){if(response.status===403)setSettingsStatus('Sessão reiniciada. Recarregue a página; nenhuma escolha foi enviada.');else setSettingsStatus('Configuração indisponível. Arquivo offline não altera o servidor.');return}
   const data=await response.json();if(serial!==settingsSerial||!lab||document.hidden)return;
-  renderSettingsModels(Array.isArray(data.nvidia&&data.nvidia.models)?data.nvidia.models:[]);
   $('settingsActive').textContent='Ativo confirmado: '+data.label;
-  $('provider').textContent=data.label;
-  activeBackend=data.label;
-  showKeyState(data);
-  const isNvidia=data.mode==='nvidia'&&typeof data.model==='string'&&data.model.startsWith('nvidia/');
-  $('settingsMode').textContent='';
-  for(const [value,label] of [['offline','Offline'],['nvidia','NVIDIA']]){const option=document.createElement('option');option.value=value;option.textContent=label;$('settingsMode').appendChild(option)}
-  $('settingsMode').value=isNvidia?'nvidia':'offline';
-  if(isNvidia){$('settingsModel').value=(data.nvidia.models||[]).some(item=>item.id===data.model)?data.model:'custom';$('settingsCustom').value=$('settingsModel').value==='custom'?data.model:''}
-  else{$('settingsModel').value=data.nvidia.models?.[0]?.id||'custom';$('settingsCustom').value=''}
-  if(backend&&!['','Offline · sem modelo'].includes(backend)&&data.mode!=='offline'&&data.mode!=='nvidia'){
-   const other=document.createElement('option');other.value='other';other.textContent='Configuração inicial · '+data.label;other.disabled=true;$('settingsMode').appendChild(other);$('settingsMode').value='other';$('settingsApply').disabled=true;
-  }else{$('settingsApply').disabled=false}
-  updateSettingsModel();$('trialConfirmed').checked=false;
+  $('provider').textContent=data.label;activeBackend=data.label;
+  showKeyState(data);configureProviders(data);
   setSettingsStatus(data.mode==='offline'?'Modo offline. Nenhuma pergunta enviada.':'Modelo ativo confirmado pelo servidor.');
  }catch(error){if(serial===settingsSerial)setSettingsStatus(controller.signal.aborted?'Tempo esgotado ou configuração cancelada. Reabra o painel para consultar; escolha não reenviada.':'Sem conexão com o servidor. Reabra o painel para consultar; escolha não reenviada.')}
  finally{clearTimeout(timeout);if(serial===settingsSerial)settingsRequest=null}
 }
-$('settingsMode').addEventListener('change',settingsChanged);
+$('settingsMode').addEventListener('change',()=>{renderModels();setSettingsStatus('Escolha ainda não aplicada.')});
 $('settingsModel').addEventListener('change',settingsChanged);
 $('settingsCustom').addEventListener('input',()=>{$('trialConfirmed').checked=false});
 $('settingsForm').addEventListener('submit',async event=>{
  event.preventDefault();if(!settingsEnabled||settingsBusy)return;
  const mode=$('settingsMode').value,model=$('settingsModel').value==='custom'?$('settingsCustom').value.trim():$('settingsModel').value;
- if(!['offline','nvidia'].includes(mode)){setSettingsStatus('Escolha Offline ou NVIDIA para aplicar.');return}
+ if(mode!=='offline'&&!catalog[mode]){setSettingsStatus('Escolha Offline ou NVIDIA para aplicar.');return}
  if(mode==='nvidia'&&!/^nvidia\/[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(model)){setSettingsStatus('Informe ID NVIDIA válido no formato nvidia/ID.');return}
- if(mode==='nvidia'&&!$('trialConfirmed').checked){setSettingsStatus('Confirme acesso sem cobrança para este modelo antes de aplicar.');return}
+ if(!['offline','ollama'].includes(mode)&&!$('trialConfirmed').checked){setSettingsStatus('Confirme acesso sem cobrança para este modelo antes de aplicar.');return}
  if($('nvidiaKey').value){setSettingsStatus('Use ou limpe a chave digitada antes de aplicar o modelo.');return}
- submitSettings(mode==='offline'?{mode:'offline'}:{mode:'nvidia',model,trial_confirmed:true});
+ submitSettings(mode==='offline'?{mode:'offline'}:{mode,model,trial_confirmed:true});
 });
 $('nvidiaKey').addEventListener('input',()=>{$('trialConfirmed').checked=false;$('keyStatus').textContent=''});
 $('keyForm').addEventListener('submit',event=>{
@@ -545,12 +606,15 @@ async function submitSettings(body){
   activeBackend=data.label;
   $('settingsActive').textContent='Ativo confirmado: '+data.label;$('provider').textContent=data.label;
   showKeyState(data);$('trialConfirmed').checked=false;
+  activeMode=data.mode;showProfileStatus(data.profiles);
   if(keyChange){
+   catalog.nvidia.configured=data.nvidia.key_configured;
+   renderModels(currentModel());
    status(body.key===null?'Chave removida desta sessão.':'Chave recebida. Acesso à NVIDIA ainda não testado.');
    setSettingsStatus('Confira o modelo antes de aplicar.');
   }else{
-   $('keyStatus').textContent='';
-   status(data.mode==='offline'?'Modo offline aplicado. Nenhuma pergunta enviada.':'Modelo selecionado. A conexão NVIDIA ainda não foi testada; envie uma pergunta.');
+   $('keyStatus').textContent='';configureProviders(data);
+   status(data.mode==='offline'?'Modo offline aplicado. Nenhuma pergunta enviada.':'Modelo selecionado. As próximas perguntas serão enviadas a '+data.label+'.');
   }
  }catch(error){if(serial===settingsSerial)status(keyChange?'Sem confirmação. Reabra o painel para conferir a chave.':'Reabra para consultar estado; escolha pode ter sido aplicada, não reenvie sem consultar.')}
  finally{clearTimeout(timeout);if(serial===settingsSerial){settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=$('settingsMode').value==='other'}}
@@ -661,19 +725,22 @@ if(backend){
  $('provider').textContent=backend;$('server').textContent='Página servida localmente';
 }
 const serverLabel=$('server').textContent;
-async function ask(text){
+async function ask(text,localRetry=false){
  if(busy||settingsBusy){if(settingsBusy)setSettingsStatus('Aguarde a aplicação da escolha terminar.');return;}
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  busy=true;const request=++requestId,controller=new AbortController();chatController=controller;
  const timeout=setTimeout(()=>controller.abort(),activeBackend.includes('NVIDIA')?35000:135000);
- notice(activeBackend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+activeBackend,0,true);
+ notice(localRetry?'Tentando Ollama local…':activeBackend.includes('Codex')?'Confirme a pergunta no terminal do notebook.':'Pensando… · '+activeBackend,0,true);
  try{
-  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify({text}),signal:controller.signal});
+  const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify(localRetry?{text,local_retry:true}:{text}),signal:controller.signal});
   const a=await r.json();
   if(request!==requestId)return;
-  if(!r.ok){if(r.status===409){notice((a.error||'O provedor mudou em outra aba.')+' Reabra o painel para consultar; pergunta não reenviada.',8000);if(lab)loadSettings()}else if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail,10000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
+  if(!r.ok){if(r.status===409){notice((a.error||'O provedor mudou em outra aba.')+' Reabra o painel para consultar; pergunta não reenviada.',8000);if(lab)loadSettings()}else if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail,10000);
+   if(!localRetry&&fallbackAllowed&&catalog[activeMode]&&activeMode!=='ollama'&&!document.hidden&&window.confirm(detail+'\nReenviar somente esta pergunta ao Ollama local?')){
+    busy=false;return ask(text,true);
+   }}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
   setAvatarEvent('response');
-  reply(a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
+  reply((localRetry?'Ollama local · ':'')+a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
   caption.className='on long';caption.scrollTop=0;
  }catch(e){if(request===requestId){setAvatarEvent('disconnected');notice(controller.signal.aborted?'Pedido cancelado ou expirado. O provedor pode ainda processá-lo.':'Sem conexão com o servidor da Sagi.',6500)}}
  finally{clearTimeout(timeout);if(request===requestId){busy=false;chatController=null;resetSleep()}}
