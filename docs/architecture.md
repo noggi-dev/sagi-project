@@ -6,14 +6,19 @@
 - `sagi.py` é a ponte HTTP em Python. Recebe pergunta e encaminha apenas ao provedor ativo: offline, NVIDIA, OpenRouter, Ollama ou Codex CLI. Offline e NVIDIA podem ser escolhidos explicitamente no painel.
 - `testes/fluxo.cjs` verifica fluxos de interface simulados. `testes/test_server.py` exercita servidor e integrações simuladas. Testes não comprovam funcionamento em hardware ou contas reais.
 - O SVG do avatar está embutido em `index.html`; `arte/` guarda referências visuais, não é carregada como asset da interface. `docs/` registra projeto e planejamento.
+- `desktop.py` carrega a mesma página em uma janela GTK/WebKit efêmera. Não abre o HTTP do tablet, não recebe a sessão do navegador nem pergunta a um modelo. `companion.py` implementa o vínculo TLS opcional e o rascunho local. O aplicativo solicita interação do usuário antes de ouvir conexões. [Decisões, protocolo e alternativas Linux](linux.md).
 
 ## Fluxo e limites
 
-O navegador envia somente pergunta atual ao servidor local. O processo encaminha-a junto à persona para provedor configurado e retorna resposta para legenda; turnos anteriores não são incluídos, portanto não há memória de conversa. Não há histórico persistente, troca automática de provedor, voz sintetizada, acesso a arquivos do aparelho ou controle remoto. Reconhecimento de voz do navegador pode enviar áudio a serviço externo.
+No chat, o navegador envia somente a pergunta atual ao servidor local. O processo encaminha-a junto à persona para provedor configurado e retorna resposta para legenda; turnos anteriores não são incluídos, portanto não há memória de conversa. Não há histórico persistente, troca automática de provedor, voz sintetizada, acesso a arquivos do aparelho ou controle remoto. Reconhecimento de voz do navegador pode enviar áudio a serviço externo.
 
 NVIDIA só funciona por seleção explícita para avaliação conversacional interna. O endpoint trial não é promessa de gratuidade de produção. O modelo é configurável; a chave pode vir do painel ou do ambiente, sem ser incorporada ao HTML, ao Git ou aos logs. Veja [NVIDIA](nvidia.md) e [privacidade](privacy.md). A interface pode funcionar sem rede para explorar gestos e animação. A conversa depende do provedor, rede e credenciais quando aplicável. Toda troca é explícita; falha não autoriza migração automática nem cobrança.
 
 Com qualquer modo e `--estado-local` (por exemplo, `python -I -B sagi.py offline --estado-local`), o banco SQLite privado guarda contador e até 288 amostras circulares. `/metrics` é loopback e exige cabeçalho de sessão; painel consulta a cada 30 s enquanto visível e exibe até 12 registros. A amostragem tenta ocorrer a cada 300 s, sujeita ao Android. CPU acumulada e RSS medem o processo Python, não o tablet; bateria/temperatura dependem do Termux:API. Lacunas não comprovam queda nem autonomia. Não há conta, nuvem ou persistência de conversas. O modo offline usa `termux-battery-status` para leitura de bateria quando disponível. Sem a flag, métricas não são coletadas e banco existente não é apagado. A flag não muda modo, provedor nem fluxo de boot; o boot continua offline. Banco fica em `~/.local/share/sagi/estado.sqlite3`, com diretório modo 700 e arquivo modo 600; arquivo vazio ou sem `application_id` Sagi é recusado sem sobrescrita. Procedimento e reversão em [instalação](installation.md#sagi-local-offline-no-termux).
+
+## Presença e painel
+
+`--notebook` habilita `GET/POST /device` com os controles de sessão do servidor no próprio tablet. É o Python do tablet, não o navegador, que inicia a conexão TLS de saída ao IPv4 fornecido. O serviço opcional do Linux não tem rotas de administração. Para não mexer no banco do monitor, cada lado tem um registro de pareamento separado. Não há transferência de conteúdo da conversa, modelo, chave, voz, tela ou arquivos. A desconexão não altera o provedor. O painel indica leituras com mais de dez minutos ou com relógio futuro inconsistente como desatualizadas. As consultas de interface pausam com a página oculta; o vínculo de presença permanece sob controle dos processos até ser desativado.
 
 ## Seleção visual
 
@@ -55,7 +60,7 @@ Não foram testados tela apagada, reboot novo, voz real, NVIDIA, `thinking` remo
 
 ## Evidência automatizada desta revisão
 
-`node testes/fluxo.cjs` executa interface com relógio, eventos e respostas simulados. A suíte Python usa integrações simuladas; nenhum pedido foi enviado à API real. Estes testes rodam no notebook e não validam tablet. `testes/browser.cjs` é uma verificação separada em navegador no notebook; está em execução nesta revisão, portanto resultado ainda não confirmado. Não afirmar conclusão de navegador nem validação física do tablet.
+`node testes/fluxo.cjs` executa interface com relógio, eventos e respostas simulados. A suíte Python usa integrações simuladas; nenhum pedido foi enviado à API real. Estes testes rodam no notebook e não validam tablet. `testes/browser.cjs` verifica o navegador, inclusive pareamento TLS em loopback com confirmação simulada no outro lado. [Ensaio GTK](linux.md#verificação-em-27122026) e [resultados físicos](hardware.md#prévia-do-homelab-com-notebook) têm escopos distintos.
 
 ## Próximos passos
 

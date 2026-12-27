@@ -12,7 +12,18 @@ As capturas abaixo mostram a tela inicial, a abertura do painel por comando e a 
   <a href="docs/imagens/homelab.png"><img src="docs/imagens/homelab.png" width="32%" alt="Painel local aberto com a Sagi compacta no canto"></a>
 </p>
 
-As capturas foram feitas em Chromium. Os dados do painel mostrados na galeria são simulados e servem apenas para ilustrar a aparência; não são medições reais.
+A galeria mostra a página em Chromium, com o painel apontado para um servidor de teste local sem tablet pareado. As leituras do processo são ilustrativas desse ambiente, não do M8_4G. [Painel em paisagem](docs/imagens/paisagem.png) · [Medições no aparelho](docs/hardware.md#prévia-do-homelab-com-notebook).
+
+## Sagi também no Linux
+
+<img src="docs/imagens/desktop.png" width="232" alt="Janela da Sagi com botão Conversar e estado Desconectado">
+
+A janela opcional do notebook usa o mesmo avatar. Abra **Sagi** no menu do GNOME depois de [instalar o atalho](docs/linux.md#instalar-e-abrir). Arraste para mover, use **Conversar** para comandos locais e para ocultar, mostrar ou encerrar. O tablet continua principal com ou sem o notebook.
+
+1. No notebook, abra **Conversar → Receber tablet** e confira o endereço IPv4 da rede privada.
+2. No tablet, com o servidor iniciado com `--notebook`, deslize para cima ou diga/digite **Sagi, conecta no meu notebook**. Em **Dispositivos**, informe o endereço e toque em **Conectar**.
+3. Confira o código completo nas duas telas e confirme em ambas. **Desconectar** pausa; **Esquecer** revoga. O primeiro pareamento não dá acesso a arquivos, tela, teclado, mouse ou microfone. [Guia completo, riscos e limites](docs/linux.md).
+
 
 ## Teste em um minuto
 
@@ -64,20 +75,20 @@ Preferimos NVIDIA para testes conversacionais explícitos, sujeitos à conta tri
 | Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado, terminal interativo e confirmação de cada envio. |
 | NVIDIA (avaliação interna explícita) | `python3 -I -B sagi.py nvidia --estado-local` | Conta e termos trial confirmados, internet e `NVIDIA_API_KEY` privada no ambiente. |
 
-A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Offline e modelos NVIDIA podem ser escolhidos no painel. Para iniciar ou restaurar OpenRouter, Ollama ou Codex CLI, encerre o processo, inicie o comando correspondente e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq, pareamento e controle de outros dispositivos ainda não estão implementados. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves em mensagens, commits ou capturas de tela.
+A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Offline e modelos NVIDIA podem ser escolhidos no painel. Para iniciar ou restaurar OpenRouter, Ollama ou Codex CLI, encerre o processo, inicie o comando correspondente e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq e controle do sistema de outros dispositivos não estão implementados. O pareamento opcional troca apenas presença e pedidos de demonstração limitada. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves em mensagens, commits ou capturas de tela.
 
 ## Android e uso no tablet
 
 Use o [Termux](https://github.com/termux/termux-app#installation) para executar o servidor no tablet. Instale os complementos **do mesmo canal** e com a mesma assinatura. A configuração testada usa o F-Droid. O [Termux:Boot](https://github.com/termux/termux-boot) é opcional; se o instalar, **abra o Termux:Boot uma vez** para habilitar a inicialização automática.
 
-Para montar o pacote no computador, a partir da raiz do repositório, use diretório temporário novo. O comando grava `index.html`, `sagi.py` e `tablet.sh` na raiz do ZIP, sem incluir a árvore do repositório:
+Para montar o pacote no computador, a partir da raiz do repositório, use diretório temporário novo. O comando grava `index.html`, `sagi.py`, `companion.py` e `tablet.sh` na raiz do ZIP, sem incluir a árvore do repositório:
 
 ```bash
-pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
 ```
 
 1. Transfira o ZIP por USB ou por um canal de arquivos confiável. Compare o SHA-256 com o exibido no computador antes de extrair. Nunca extraia sobre uma instalação anterior.
-2. No Termux, execute `pkg install python unzip`. Extraia os três arquivos em uma pasta nova dentro de `$HOME` e entre nessa pasta. Consulte o [guia de instalação e reversão](docs/installation.md) para os detalhes da transferência.
+2. No Termux, execute `pkg install python unzip`. Extraia os quatro arquivos em uma pasta nova dentro de `$HOME` e entre nessa pasta. Consulte o [guia de instalação e reversão](docs/installation.md) para os detalhes da transferência.
 3. Para medir bateria e temperatura, instale também o aplicativo [Termux:API](https://f-droid.org/packages/com.termux.api/) e rode `pkg install termux-api` no Termux. Sem o complemento, esses campos ficam indisponíveis.
 4. Se quiser iniciar o servidor após reiniciar o Android, execute `bash tablet.sh ativar`. Esse comando configura o próximo início; não abre o navegador. Para desfazer, execute `bash tablet.sh desativar` na mesma pasta. Isso não encerra o processo atual.
 5. Para iniciar agora, se o servidor estiver parado, execute `python -I -B sagi.py offline --estado-local`. Abra <http://127.0.0.1:8765/> no Chrome. Toque duas vezes para alternar a tela cheia.
@@ -111,7 +122,7 @@ node testes/fluxo.cjs
 python3 -B -m unittest discover -s testes -v
 ```
 
-Os testes simulam gestos, reconhecimento de voz e respostas de provedores. Também verificam o servidor HTTP local, a persistência, os limites do histórico e os scripts de manutenção. Não precisam de chaves nem consomem créditos. A verificação de navegador é opcional: configure `PLAYWRIGHT_PATH` para um `playwright-core` existente e `CHROMIUM_PATH` para Chromium existente, então execute `node testes/browser.cjs`; não há dependência nova obrigatória. Sem esses binários, os testes principais não comprovam navegador real.
+Os testes de conexão usam OpenSSL e TLS em loopback. Para testar a janela na sessão gráfica, execute `python3 -I -B testes/janela.py`. Os testes simulam gestos, reconhecimento de voz e respostas de provedores. Também verificam o servidor HTTP local, a persistência, os limites do histórico e os scripts de manutenção. Não precisam de chaves nem consomem créditos. A verificação de navegador é opcional: configure `PLAYWRIGHT_PATH` para um `playwright-core` existente e `CHROMIUM_PATH` para Chromium existente, então execute `node testes/browser.cjs`; não há dependência nova obrigatória. Sem esses binários, os testes principais não comprovam navegador real.
 
 O M8_4G tem 2 GB de RAM e 32 GB de armazenamento. Consulte [medições físicas e limites](docs/hardware.md#validação-física-do-monitoramento) e [Fase 3](docs/architecture.md#fase-3). Autonomia, repouso prolongado, operação estável de longo prazo, API real e voz real seguem pendentes. A verificação de navegador é opcional e depende das instalações existentes; testes simulados não substituem execução em aparelho ou uso real de provedores.
 
@@ -125,9 +136,9 @@ O M8_4G tem 2 GB de RAM e 32 GB de armazenamento. Consulte [medições físicas 
 - [Medições e diagnóstico de hardware](docs/hardware.md)
 - [Plano de avaliação do M8_4G](docs/02-homelab.md)
 - [Presença visual e avaliações pendentes](docs/01-personagem.md)
-- [Dispositivos: proposta futura, não integração pronta](docs/04-dispositivos.md)
+- [Desktop e pareamento](docs/linux.md) · [Plano de permissões](docs/04-dispositivos.md)
 - [Publicação e estado da importação](docs/publicacao.md)
 - [Contribuição](CONTRIBUTING.md) · [Segurança e privacidade](SECURITY.md) · [Histórico](CHANGELOG.md)
 - [Interface](index.html) · [Ponte Python](sagi.py) · [script do tablet](scripts/tablet.sh) · [homelab](scripts/homelab.sh) · [diagnóstico](scripts/diagnostico.py) · [testes](testes/)
 
-Código e documentação usam licença MIT ([LICENSE](LICENSE)). A tag `v0.3.0` identifica a importação; funcionalidades posteriores estão em `main` e ainda não têm nova release. Mudanças futuras devem seguir SemVer e commits Conventional Commits. Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md); não inclua credenciais, dados pessoais, bancos, registros ou capturas identificáveis.
+Código e documentação usam licença MIT ([LICENSE](LICENSE)). A tag `v0.3.0` identifica a importação; as alterações desta branch ainda estão em `Unreleased`. Mudanças futuras devem seguir SemVer e commits Conventional Commits. Para contribuir, consulte [CONTRIBUTING.md](CONTRIBUTING.md); não inclua credenciais, dados pessoais, bancos, registros ou capturas identificáveis.

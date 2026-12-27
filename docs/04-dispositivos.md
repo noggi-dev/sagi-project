@@ -22,3 +22,14 @@ Começar na rede privada. O tablet solicita uma ação e o aplicativo do noteboo
 | Mover o mouse em teste | O cursor alcança um alvo na janela de teste sem clicar fora dela |
 
 Preferir ações específicas do aplicativo quando disponíveis. Confirmar o sistema e a sessão gráfica do notebook antes de escolher a integração. Em Linux com Wayland, avaliar o [portal RemoteDesktop](https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.RemoteDesktop.xml) e o suporte do ambiente gráfico aos pedidos de teclado e ponteiro. Não presumir que uma autorização permite todas as operações.
+
+## Entregue e limites de evolução
+
+A [primeira implementação Linux](linux.md) oferece presença, comparação de código e um rascunho descartável de texto fixo dentro da janela. Não há controle do computador. O teste de mouse da tabela acima continua futuro. O pareamento nunca equivale a autorização por ação.
+
+Cada nova capacidade deverá apresentar dispositivo solicitante e destino, operação exata, objeto, duração curta e botão de recusa local. Cada aprovação terá validade única, indicador durante a execução e cancelamento local; mudança de foco, sessão bloqueada, identidade diferente, perda de conexão ou parada invalidam a autorização antes de prosseguir. Nenhuma instrução do provedor é um pedido autorizado.
+
+1. **Pasta**: escolha local com [FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html), somente leitura e nomes relativos conferidos sem seguir links para fora. Limite de tamanho e prévia do que sairia do notebook.
+2. **Documento ou aplicativo**: ação enumerada do sistema para o documento específico, como [OpenURI](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html), sem comandos de shell enviados pela rede.
+3. **Tela**: [Screenshot](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Screenshot.html) para uma imagem, ou ScreenCast/PipeWire para uma fonte escolhida, nunca o desktop inteiro por padrão. Exigir confirmação do sistema quando apresentada. Não persistir a imagem sem autorização específica.
+4. **Entrada**: no GNOME Wayland, o [portal RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) pode exigir seleção e consentimento próprios ou negar o recurso. A autorização da Sagi não substitui a do compositor. No X11, a falta de isolamento equivalente exige manter o recurso desligado até existir limitação de escopo e parada independente comprovadas. Sem captura global de teclas, automação de prompt ou habilitação de controle nesta versão.

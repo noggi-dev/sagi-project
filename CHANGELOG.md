@@ -5,6 +5,9 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Janela opcional GTK/WebKitGTK para Linux, com comandos locais, arrasto, estado do tablet e atalho reversível do usuário.
+- Pareamento por IPv4 privado, TLS e código conferido nas duas telas. Reconexão durante a sessão ativa e revogação explícita. Demonstração de texto fixo com aprovação temporária e parada no notebook, sem controle de outros aplicativos.
+- Ensaios de janela e de conexão em loopback; prévia `8771` do painel verificada no Chrome do M8_4G sem parear a rede física.
 - Cadastro, substituição e remoção da chave NVIDIA pelo painel local, sem reiniciar o servidor. A chave informada pela interface dura apenas enquanto o processo estiver ativo e não ativa o modelo automaticamente.
 - Seleção visual de Offline ou modelo NVIDIA no homelab, com sugestões locais, ID customizado, confirmação de gratuidade por modelo e entrada direta para conversar; nenhuma inferência ao aplicar.
 - Configuração local autenticada em `/settings`, chave mantida no backend e bloqueio de perguntas de abas com provedor antigo; seleção em memória, sem alterar banco ou boot.
@@ -22,6 +25,7 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
+- Homelab responsivo com geometria própria, seção Dispositivos, permissões, alerta de amostra antiga e avatar compacto. A tela inicial continua dedicada à Sagi.
 - `--estado-local` aceita acompanhar qualquer modo, sem mudar provedor nem modo offline do boot.
 - README registra preferência por testes conversacionais via NVIDIA sem prometer gratuidade de produção e preserva imagens e fluxo offline.
 - Falha upstream NVIDIA 403 retorna HTTP 503 à interface como indisponibilidade do provedor; HTTP 403 da interface indica sessão local reiniciada, recuperável ao recarregar sem reiniciar o processo. Cancelamento local não promete cancelamento upstream.

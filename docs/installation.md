@@ -66,19 +66,23 @@ Para atualização, transfira outra cópia para um nome privado novo e confira s
 
 A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco e sem túnel. A cópia privada `~/sagi-5e2208da37` foi anterior; `~/sagi-98bfc22` é a cópia mais recente confirmada nesta documentação, com ZIP conferido e arquivos `index.html`, `sagi.py` e `tablet.sh`. `sagi-offline-nova` abaixo é somente um nome de exemplo para futuras cópias. Em 26/12/2026, prévia física offline autorizada rodou isolada em `~/sagi-1be6b55-preview` na porta 8767, com banco de teste dentro da pasta. A transferência confirmou `Preview callback: started`; fontes e ZIP têm hashes documentados em [Fase 3](architecture.md#fase-3). A cópia real `~/sagi-98bfc22`, o banco real, o inicializador e a porta 8765 não foram alterados. Não foi deploy padrão diário. A prévia pode ser encerrada com Ctrl+C se estiver em primeiro plano; em segundo plano, identifique o PID pelo caminho exato `sagi-1be6b55-preview` e use `kill -TERM` somente nesse PID. Preserve arquivos e banco. Só volte à porta 8765 após iniciar separadamente a instalação antiga, caso esteja parada. Não use `cp` nem extraia sobre destino existente: crie pasta privada nova e recuse colisões.
 
-No notebook, gere pacote com exatamente três arquivos na raiz:
+No notebook, gere pacote com quatro arquivos na raiz:
 
 ```bash
-pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
 ```
 
-Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do terceiro arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
+Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py`, `companion.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do último arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
 
 ```bash
 mkdir -m 700 "$HOME/sagi-offline-nova" && cd "$HOME/sagi-offline-nova" && sha256sum -c /caminho/privado/sagi-tablet.sha256 && python -m zipfile -e /caminho/privado/sagi-tablet.zip .
 ```
 
 A cópia real atual é `~/sagi-98bfc22`; `~/sagi-5e2208da37` é a versão anterior preservada. `sagi-offline-nova` acima é apenas nome de exemplo, não caminho instalado. O pacote atual foi verificado antes da extração; não extraia sobre pasta existente. Estado fica em `~/.local/share/sagi/estado.sqlite3`, separado das cópias do aplicativo.
+
+### Pareamento opcional
+
+Inclua `companion.py` no pacote novo. Para iniciar uma instalação parada com a integração disponível no painel, use `python -I -B sagi.py offline --estado-local --notebook`. Sem essa opção o servidor continua local sem o canal de presença. O script padrão de boot não ativa o pareamento. O [guia do notebook](linux.md) inclui o lançamento pelo GNOME, a verificação do código e a revogação. Na [prévia independente de teste](hardware.md#prévia-do-homelab-com-notebook), a página está em `http://127.0.0.1:8771/`. Ela não substitui a porta padrão nem configura autoinício.
 
 ### Operação e reversão
 

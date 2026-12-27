@@ -15,3 +15,7 @@ Não habilite cobrança, migração automática de provedor ou acesso remoto sem
 ## Escopo e limitações
 
 Projeto em estágio 0.x; não há promessa de suporte de segurança nem auditoria independente. Testes automatizados são simulados e não garantem proteção em dispositivo real. Publique limitações conhecidas e correções no changelog.
+
+## Presença na rede privada
+
+A escuta TLS do notebook é opcional, limitada a um IPv4 privado selecionado e à porta TCP 8787. Não é o servidor do homelab. Evite redes compartilhadas, redes de convidados e VPNs não confiáveis. Compare os nove dígitos em ambas as telas e recuse pedidos inesperados. Nunca encaminhe essa porta à internet. A comparação humana inicial é obrigatória; não há autoridade de certificação externa nem auditoria independente do protocolo. Um cliente na mesma rede pode tentar ocupar a única conexão disponível. Desconecte localmente em caso de suspeita. Veja [arquitetura, revogação e limites](docs/linux.md) e [privacidade](docs/privacy.md).
