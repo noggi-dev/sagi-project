@@ -79,3 +79,52 @@ class Assistant(unittest.TestCase):
             self.request('/chat',{'text':'teste','local_retry':True})
             self.assertEqual(send.call_args.args[0],sagi.LOCAL)
             self.assertEqual(self.api.provider.mode,'groq')
+
+    def test_private_memory_revision_and_context(self):
+        import sqlite3
+        from contextlib import closing
+        data={'action':'add','kind':'preferência','text':'Prefiro respostas concisas em português.'}
+        row=self.request('/memory',data)['items'][0]
+        path=self.state.with_name('memoria.sqlite3')
+        self.assertEqual(path.stat().st_mode & 0o777,0o600)
+        self.assertEqual(self.request('/memory',{'action':'search','query':'PORTUGUÊS'})['items'][0],row)
+        self.assertEqual(self.request('/memory',{'action':'export'})['items'],[row])
+        for text in ('senha: abc','token = xxx','nvapi-'+'a'*42,'synthetic-private-groq'):
+            self.request('/memory',dict(data,text=text),400)
+        self.request('/settings',{'mode':'gemini','model':'gemini-test','trial_confirmed':True})
+        ref={'id':row['id'],'revision':row['revision']}
+        with patch.object(sagi,'post',return_value={'choices':[{'message':{'content':'simulado'}}]}) as send:
+            self.request('/chat',{'text':'olá'})
+            self.assertNotIn(row['text'],str(send.call_args))
+            self.request('/chat',{'text':'olá','memory':ref})
+            self.assertIn(row['text'],send.call_args.args[1]['messages'][-1]['content'])
+            self.assertEqual(send.call_args.args[1]['messages'][0]['content'],sagi.PERSONA)
+            edit={**ref,'action':'edit','text':'Prefiro listas.'}
+            current=self.request('/memory',edit)['items'][0]
+            self.request('/memory',edit,409)
+            self.request('/chat',{'text':'olá','memory':ref},409)
+            self.assertEqual(send.call_count,2)
+        self.request('/memory',{**ref,'action':'delete'},409)
+        self.request('/memory',{**ref,'revision':current['revision'],'action':'delete'})
+        self.assertFalse(self.request('/memory',{'action':'export'})['items'])
+        with closing(sqlite3.connect(self.state)) as db:
+            self.assertFalse(db.execute("select 1 from sqlite_master where name='notes'").fetchone())
+
+    def test_history_only_metadata_after_opt_in(self):
+        self.request('/chat',{'text':'teste secreto'},503)
+        self.assertFalse(self.request('/memory',{'action':'export'})['items'])
+        self.request('/memory',{'action':'logging','enabled':True})
+        self.request('/chat',{'text':'pergunta com credencial'},503)
+        self.request('/memory',{'action':'logging','enabled':False})
+        self.request('/chat',{'text':'outro'},503)
+        rows=self.request('/memory',{'action':'export'})['items']
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['result'],'falhou')
+        self.assertNotIn('credencial',str(rows))
+        self.assertEqual(rows[0]['source'],'sistema')
+        self.request('/memory',{'action':'edit','id':rows[0]['id'],'revision':1,'text':'concluído'},400)
+
+    def test_no_foreign_memory_overwrite(self):
+        target=self.state.with_name('memoria.sqlite3'); target.symlink_to(self.state)
+        self.request('/memory',{'action':'export'},503)
+        self.assertTrue(target.is_symlink())

@@ -119,6 +119,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
+    if(process.argv.includes('--memory-only')){await memoryFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     await deviceFlow(browser,serverState,failures);
     if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
@@ -328,6 +329,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
 
     await filePage.close().catch(() => {});
     await settingsFlow(browser,serverState,failures);
+    await memoryFlow(browser,serverState,failures);
     assert.deepEqual(failures, [], 'pageerror events');
     console.log('PASS: routes, viewports, voice indicator, isolated clock sleep/wake, metrics, errors, cancellation, pointer swipes, reduced motion, session restart and file offline. Hidden visibility emulated; no tablet performance claim. Screenshots in /tmp.');
   } finally {
@@ -516,4 +518,27 @@ async function deviceFlow(browser,server,failures){
   assert.equal(inferenceCount(),0);
   await page.close();
   console.log('PASS: pareamento TLS em loopback, recusa, reconexão, revogação, demonstração negada, retrato e paisagem.');
+}
+
+async function memoryFlow(browser,server,failures){
+ const p=await browser.newPage({viewport:{width:390,height:844}});p.setDefaultTimeout(6000);
+ p.on('pageerror',e=>failures.push(e.message));
+ const id=k=>p.locator('#'+k),visible=s=>p.getByText(s,{exact:true}).waitFor();
+ await p.goto(`http://127.0.0.1:${server.port}/`);await p.keyboard.press('h');await id('notes').waitFor();
+ await id('editTitle').click();await id('noteText').fill('texto sintético curto');await id('noteForm').locator('button.primary').click();await visible('texto sintético curto');
+ await p.getByText('Corrigir',{exact:true}).click();await id('noteText').fill('texto corrigido');await id('noteForm').locator('button.primary').click();await visible('texto corrigido');
+ await id('searchNotes').fill('inexistente');await id('searchNotes').press('Enter');await p.waitForFunction(()=>document.getElementById('noteList').childElementCount===0);
+ await id('searchNotes').fill('CORRIGIDO');await id('searchNotes').press('Enter');await visible('texto corrigido');
+ p.once('dialog',d=>d.accept());const dl=p.waitForEvent('download');await id('downloadNotes').click();const file=await dl;
+ assert.equal(JSON.parse(fs.readFileSync(await file.path(),'utf8'))[0].text,'texto corrigido');
+ await id('settingsMode').selectOption('groq');await id('settingsCustom').fill('fixture');await id('trialConfirmed').check();await id('settingsApply').click();
+ await p.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('GroqCloud'));
+ p.once('dialog',d=>d.accept());await p.getByText('Usar uma vez',{exact:true}).click();await id('question').fill('teste de contexto');await id('question').press('Enter');
+ await p.waitForFunction(()=>document.getElementById('caption').textContent.includes('texto corrigido'));
+ await postQuestion(p,'novo pedido');await p.waitForFunction(()=>document.getElementById('caption').textContent.includes('novo pedido'));
+ assert.doesNotMatch(await id('caption').textContent(),/texto corrigido/);
+ await p.goto(`http://127.0.0.1:${server.port}/index.html`);await p.keyboard.press('h');await visible('texto corrigido');
+ p.once('dialog',d=>d.accept());await p.getByText('Apagar',{exact:true}).click();await p.waitForFunction(()=>!document.getElementById('noteList').childElementCount);
+ await id('settingsMode').selectOption('offline');await id('settingsApply').click();await p.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('Local'));
+ await p.close();console.log('PASS: memória, correção, exportação, busca, contexto único, troca de rota e exclusão.');
 }
