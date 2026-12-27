@@ -202,6 +202,7 @@ let frameTime=0,frames=0, sample=now(),fps=0, wink=0, joy=0, curious=0, talking=
 let avatarEvent='idle', sleepTimer=null, rafId=null, requestId=0, chatController=null, reportTimer=null, surpriseUntil=0;
 function deriveAvatarState(t=now()){
  if(document.hidden)return 'hidden';
+ if(window.companionState&&window.companionState!=='idle')return window.companionState;
  if(listener)return 'listening';
  if(busy)return 'thinking';
  if(sleeping)return 'sleep';
@@ -510,7 +511,7 @@ function animate(t){
  const mouth=reduce?(sleepingPose?.03:focus?.16:surprised?1:funny?1:.84):sleepingPose?.03:state==='responding'?.5+.42*sine(phase*22):focus?.16:funny?1:offlinePose?.38:.84;
  $('micIndicator').hidden=!listener;
  move('mouth','rotate(-15 647 850) translate(0 '+(850*(1-mouth))+') scale(1 '+mouth+') rotate(15 647 850)');
- attr("rest","opacity",sleeping||focus?1:0);attr("mouth","opacity",sleeping||focus?0:1);
+ attr("rest","opacity",sleepingPose||focus?1:0);attr("mouth","opacity",sleepingPose||focus?0:1);
  attr('fang','opacity',mouth>.35?1:0);
  attr('tongue','opacity',mouth>.39?1:0);
 }
