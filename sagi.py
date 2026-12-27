@@ -257,11 +257,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') in self.server.hosts
 
     def do_GET(self):
-        if self.path == '/settings':
+        if self.path in ('/settings', '/device'):
             origin = self.headers.get('Origin')
             if (not self.local() or self.headers.get('X-Sagi') != self.server.session
                     or (origin is not None and origin != 'http://' + self.headers.get('Host', ''))):
                 return self.send_data(403, {'error': 'Acesso local recusado.'})
+            if self.path == '/device':
+                return self.send_data(200, self.server.link.snapshot()) if self.server.link else self.send_data(404, {})
             provider = self.server.provider
             return self.send_data(200, settings_data(provider, self.server.private_key))
         if self.path == '/metrics' and self.server.startup_count is not None:
@@ -312,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(200, settings_data(self.server.provider, self.server.private_key))
 
     def do_POST(self):
-        if self.path in ('/settings', '/settings/key'):
+        if self.path in ('/settings', '/settings/key', '/device'):
             if (not self.local() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
                     or self.headers.get('X-Sagi') != self.server.session
                     or self.headers.get_content_type() != 'application/json'):
@@ -324,6 +326,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(size))
                 if not isinstance(body, dict):
                     raise ValueError()
+                if self.path == '/device':
+                    if not self.server.link:
+                        return self.send_data(404, {})
+                    try:
+                        result = self.server.link.action(body)
+                    except OSError:
+                        return self.send_data(503, {'error':'Confira a rede e o armazenamento privado.'})
+                    return self.send_data(200, result)
                 if not self.server.gate.acquire(False):
                     return self.send_data(409, {'error': 'Há outra operação em andamento.'})
                 try:
@@ -457,7 +467,7 @@ def increment_startup(path):
         return connection.execute('SELECT inicializacoes FROM estado WHERE id = 1').fetchone()[0]
 
 
-def server(provider, port=8765, estado_local=None):
+def server(provider, port=8765, estado_local=None, link=None):
     template = (ROOT/'index.html').read_text(encoding='utf-8')
     server_type = LocalMetricsHTTPServer if estado_local else ThreadingHTTPServer
     http = server_type(('127.0.0.1', port), Handler)
@@ -466,6 +476,7 @@ def server(provider, port=8765, estado_local=None):
     except BaseException:
         http.server_close()
         raise
+    http.link = link
     http.state_path = Path(estado_local) if estado_local else None
     http.started = elapsed_clock()
     if http.startup_count is not None:
@@ -484,6 +495,8 @@ def server(provider, port=8765, estado_local=None):
                                     'const settingsEnabled=false; // SAGI_SETTINGS',
                                     'const settingsEnabled=true;').replace(
                                     "'X-Sagi':'1'", "'X-Sagi':'"+http.session+"'")
+        if http.link:
+            page = page.replace('const devicesEnabled=false; // SAGI_DEVICES', 'const devicesEnabled=true;')
         if http.startup_count is not None:
             page = page.replace('const monitoring=false; // SAGI_METRICS',
                                 'const monitoring=true;')
@@ -500,6 +513,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('modo', choices=['ollama','openrouter','codex','offline','nvidia'])
     parser.add_argument('--modelo')
+    parser.add_argument('--notebook', action='store_true', help='habilitar pareamento local pelo painel')
     parser.add_argument('--estado-local', action='store_true')
     args = parser.parse_args()
     key = None
@@ -520,12 +534,20 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     estado_local = Path.home()/'.local/share/sagi/estado.sqlite3' if args.estado_local else None
-    with server(provider, estado_local=estado_local) as http:
+    link = None
+    if args.notebook:
+        sys.path.insert(0, str(ROOT))
+        from companion import Link
+        link = Link(Path.home()/'.local/share/sagi/notebook')
+    with server(provider, estado_local=estado_local, link=link) as http:
         print('Sagi em http://127.0.0.1:8765 ·', provider.label, '· Ctrl+C para sair.')
         try:
             http.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if link:
+                link.close()
 
 
 if __name__ == '__main__':

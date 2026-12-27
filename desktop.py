@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import sys
+import subprocess
+import time
 
 import cairo
 import gi
@@ -20,6 +22,21 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 ROOT = Path(__file__).resolve().parent
 
 
+sys.path.insert(0, str(ROOT))
+from companion import Link, DRAFT, private_address
+
+
+def addresses():
+    result = []
+    for iface in json.loads(subprocess.check_output(['ip','-j','-4','addr','show','up'], timeout=3)):
+        for item in iface['addr_info']:
+            try:
+                result.append(private_address(item['local']))
+            except ValueError:
+                continue
+    return result
+
+
 def button(row, title, action):
     widget = Gtk.Button(label=title)
     widget.connect('clicked', lambda _: action())
@@ -28,7 +45,8 @@ def button(row, title, action):
 
 
 class Companion:
-    def __init__(self):
+    def __init__(self, link=None):
+        self.link = link or Link(Path.home()/'.local/share/sagi/desktop', desktop=True)
         self.window = Gtk.Window(title='Sagi ↗')
         self.window.set_decorated(False)
         self.window.set_resizable(False)
@@ -54,13 +72,13 @@ class Companion:
         handle.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
         handle.connect('button-press-event', self.drag)
         handle.connect('motion-notify-event', self.look)
-        handle.set_tooltip_text('Arraste para mover · clique direito para conversar')
+        self.view.get_accessible().set_name('Sagi. Arraste para mover; botão direito para conversar.')
         stack.add(handle)
         bar = Gtk.Box(spacing=2)
         stack.add(bar)
         self.chat = button(bar, 'Conversar', self.open_panel)
         self.status = Gtk.Label(label='Desconectado')
-        self.status.set_tooltip_text('Conexão com o tablet')
+        self.status.set_tooltip_text('Conexão com o tablet. Arraste a Sagi para mover.')
         bar.pack_start(self.status, True, True, 6)
         self.panel = Gtk.Window(title='Sagi · Notebook', default_width=400, border_width=16)
         self.panel.connect('delete-event', self.close_panel)
@@ -70,18 +88,146 @@ class Companion:
         self.entry.connect('activate', self.command)
         self.box.add(Gtk.Label(label='Conversa local · modelo e voz ficam no tablet', xalign=0))
         self.box.add(self.entry)
+        self.reply = Gtk.Label(xalign=0, wrap=True, max_width_chars=46)
+        self.box.add(self.reply)
         self.footer = Gtk.Box(spacing=6)
         self.box.pack_end(self.footer, False, False, 0)
         self.toggle = button(self.footer, 'Ocultar Sagi', self.toggle_visibility)
         button(self.footer, 'Encerrar', self.quit)
+        self.build_devices()
         self.last_motion = 0
         self.window.show_all()
         self.window.connect('size-allocate', self.shape)
         self.shape(self.window, self.window.get_allocation())
         source = (ROOT/'index.html').read_text(encoding='utf-8')
-        source = source.replace('</style>', '''body,#world{background:transparent}#sky,#lab{display:none}
+        source = source.replace('<body ', '<body data-desktop="true" ').replace('</style>', '''body,#world{background:transparent}#sky,#lab{display:none}
         #caption{font-size:13px;bottom:2%;padding:7px 10px} </style>''')
         self.view.load_html(source, None)
+
+    def build_devices(self):
+        self.info = Gtk.Label(xalign=0, wrap=True, max_width_chars=46)
+        self.box.add(self.info)
+        self.interfaces = Gtk.ComboBoxText()
+        self.box.add(self.interfaces)
+        self.pairing = Gtk.Box(spacing=6)
+        self.box.add(self.pairing)
+        self.listen = button(self.pairing, 'Receber tablet', self.start_link)
+        self.accept = button(self.pairing, 'Códigos iguais', self.accept_pair)
+        self.stop = button(self.pairing, 'Desconectar', self.link.stop)
+        self.forget = button(self.pairing, 'Esquecer', lambda: self.link.stop(forget=True))
+        self.box.add(Gtk.Label(label='Sem acesso a tela, arquivos, teclado, mouse ou microfone.',
+                               xalign=0, wrap=True, max_width_chars=46))
+        self.permission = Gtk.Label(xalign=0, wrap=True, max_width_chars=46)
+        self.box.add(self.permission)
+        self.actions = Gtk.Box(spacing=6)
+        self.box.add(self.actions)
+        self.allow = button(self.actions, 'Permitir uma vez', lambda: self.decide('allow'))
+        self.deny_demo = button(self.actions, 'Recusar', lambda: self.decide('deny'))
+        self.cancel = button(self.actions, 'Parar agora', lambda: self.decide('stop'))
+        self.last_state = self.last_pose = self.last_demo = None
+        self.last_render = None
+        self.displayed_code = ''
+        self.error = ''
+        self.panel.connect('key-press-event', self.key_pressed)
+        self.panel.connect('focus-out-event', self.interrupt)
+        self.refresh_id = GLib.timeout_add(250, self.refresh)
+
+    def key_pressed(self, widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.interrupt()
+            return True
+        return False
+
+    def interrupt(self, *_):
+        if self.link.snapshot()['demo'] == 'running':
+            self.decide('stop')
+        return False
+
+    def start_link(self):
+        self.error = ''
+        try:
+            address = private_address(self.interfaces.get_active_text())
+            self.link.start(address)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            self.error = 'Não consegui iniciar. Confira o IPv4, o OpenSSL e a porta 8787.'
+        self.refresh()
+
+    def accept_pair(self):
+        try:
+            self.link.approve(self.displayed_code)
+        except ValueError:
+            self.error = 'Código expirado. Tente novamente.'
+        self.refresh()
+
+    def decide(self, action):
+        try:
+            self.link.decide(action)
+        except ValueError:
+            pass
+        self.refresh()
+
+    def refresh(self):
+        data = self.link.snapshot()
+        state, demo, pose = data['state'], data['demo'], data['pose']
+        active = state != 'disconnected'
+        paired = data['paired']
+        connected = state == 'connected'
+        comparing = state == 'comparing'
+        if state != self.last_state:
+            self.status.set_text('Tablet conectado' if connected else 'Comparar' if comparing else 'Desconectado')
+            if connected:
+                if not self.window.get_visible():
+                    self.toggle_visibility()
+                self.script("reply('Tablet conectado!', 2200)")
+            elif self.last_state == 'connected':
+                self.script("notice('Tablet desconectado.',3000)")
+            self.last_state = state
+        if pose != self.last_pose:
+            self.pose(pose)
+            self.last_pose = pose
+        if comparing or (demo == 'pending' and demo != self.last_demo):
+            if not self.panel.is_visible():
+                self.panel.show_all()
+        self.last_demo = demo
+        if not self.panel.is_visible():
+            return True
+        render = (state, demo, data['confirmed'], data['code'], paired, self.error, pose)
+        if render == self.last_render and demo != 'running':
+            return True
+        self.last_render = render
+        self.displayed_code = data['code']
+        if comparing:
+            note = 'Confira no tablet: '+data['code']+'\n'
+            note += 'Aguardando o tablet.' if data['confirmed'] else 'Se não coincidir, recuse. Expira em 90 s.'
+        elif connected:
+            note = 'Tablet Sagi conectado · somente presença visual'
+            if pose == 'listening':
+                note += '\nEscuta no tablet, não neste notebook.'
+        elif active:
+            note = ('Aguardando tablet pareado' if paired else 'Pronto para parear')+' · IPv4: '+data['address']
+        else:
+            note = self.error or ('Tablet pareado · desconectado' if paired else 'Notebook Linux · não pareado')
+            note += '\nEscolha uma rede privada de confiança para receber o tablet.'
+        self.info.set_text(note)
+        self.interfaces.set_visible(not active)
+        self.listen.set_visible(not active)
+        self.accept.set_visible(comparing and not data['confirmed'])
+        self.stop.set_visible(active)
+        self.stop.set_label('Recusar' if comparing else 'Desconectar')
+        self.forget.set_visible(paired)
+        self.allow.set_visible(demo == 'pending')
+        self.deny_demo.set_visible(demo == 'pending')
+        self.cancel.set_visible(demo == 'running')
+        self.actions.set_visible(demo in ('pending','running'))
+        description = {'pending': f'Tablet Sagi pede escrever nesta janela do notebook, uma vez (30 s):\n“{DRAFT}”',
+                       'stopped': 'Interrompido no notebook.', 'done': 'Rascunho de teste: '+DRAFT,
+                       'expired': 'Solicitação expirada.', 'denied': 'Permissão recusada.'}.get(demo, '')
+        if demo == 'running':
+            n = int(len(DRAFT)*(time.monotonic()-data['started'])/6)
+            description = 'Demonstração ativa · Esc para parar\n'+DRAFT[:n]
+        self.permission.set_text(description)
+        self.permission.set_visible(bool(description))
+        return True
 
     def shape(self, widget, area):
         w, h = area.width, area.height
@@ -120,11 +266,22 @@ class Companion:
         self.toggle.set_label('Ocultar Sagi')
         if text.lower() in ('dorme', 'dormir', 'acorda', 'acordar', 'oi', 'olá', 'ola', 'bom dia'):
             self.script('command('+json.dumps(text)+')')
+            self.reply.set_text('Zzz…' if text.lower().startswith('dorm') else 'Oi! Tô aqui.')
         else:
+            self.reply.set_text('Para perguntas livres, use a conversa no tablet.')
             self.script("reply('Para perguntas livres, use a conversa no tablet.', 4500)")
 
     def open_panel(self):
+        self.interfaces.remove_all()
+        try:
+            for address in addresses():
+                self.interfaces.append_text(address)
+        except (OSError, subprocess.SubprocessError):
+            self.error = 'Confira a rede e o pacote iproute2.'
+        self.interfaces.set_active(0)
         self.panel.show_all()
+        self.last_render = None
+        self.refresh()
         self.panel.present()
         self.entry.grab_focus()
 
@@ -137,12 +294,15 @@ class Companion:
             self.toggle.set_label('Ocultar Sagi')
 
     def close_panel(self, *_):
+        self.interrupt()
         if not self.window.get_visible():
             self.toggle_visibility()
         self.panel.hide()
         return True
 
     def quit(self, *_):
+        GLib.source_remove(self.refresh_id)
+        self.link.close()
         self.panel.destroy()
         self.window.destroy()
         if Gtk.main_level():
