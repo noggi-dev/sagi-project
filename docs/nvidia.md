@@ -1,6 +1,6 @@
 # NVIDIA · avaliação conversacional interna
 
-NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; NVIDIA pode ser escolhida no painel com chave privada previamente configurada no backend. Não há fallback nem troca automática. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
+NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; NVIDIA pode ser escolhida no painel com chave fornecida pelo próprio painel ou pelo ambiente privado do servidor. Não há fallback nem troca automática. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
 
 ## Comparação do endpoint
 
@@ -19,17 +19,17 @@ Build.NVIDIA identifica o endpoint como **Free Endpoint** e publica até **40 re
 
 ## Escolha visual e teste
 
-1. Abra Sagi pelo servidor local e abra o homelab com gesto ou `H`.
+1. Abra a Sagi pelo servidor local, deslize para cima ou pressione `H`. Em **Serviços → Modelo de conversa**, cole a chave no campo mascarado **Chave de API da NVIDIA** e toque em **Usar nesta sessão**. Se o servidor já tiver chave, pule este passo.
 2. Em **Serviços → Modelo de conversa**, escolha **NVIDIA** e o modelo. A lista contém sugestões locais; **Outro ID NVIDIA** permite informar um ID compatível sem fixar a arquitetura à lista.
 3. Confira no catálogo da sua conta o acesso, os termos e a gratuidade desse modelo. Marque a confirmação específica e toque **Aplicar escolha**. Mudar o modelo desmarca a confirmação.
 4. Confira o provedor ativo indicado pelo servidor e toque **Conversar com a Sagi**. Digite uma pergunta livre e envie. Selecionar ou aplicar modelo não executa inferência nem confirma disponibilidade remota; só uma resposta real bem-sucedida valida o caminho conversacional.
 5. Para voltar, escolha **Offline** e aplique. Falhas não trocam de provedor automaticamente.
 
-A chave nunca passa pelo formulário. Sem ela, o painel informa que falta configuração privada e não muda o provedor. Os controles funcionam somente quando a página é servida pelo backend; `file://` continua disponível para avatar e comandos locais. A seleção fica apenas na memória do processo: recarregar a página preserva a escolha, reiniciar o servidor volta ao modo de inicialização. Banco e boot não são alterados. Outras abas com seleção antiga são impedidas de enviar perguntas ao novo provedor até consultar a configuração; não há reenvio automático.
+O servidor verifica apenas o formato da chave, sem consultar a NVIDIA. O campo é limpo após o envio. Para **Substituir chave** ou **Remover chave**, aplique **Offline** primeiro se a NVIDIA estiver ativa. Remover a chave da sessão não a revoga na conta nem altera o ambiente que iniciou o processo. Os controles funcionam somente quando a página é servida pelo backend; `file://` continua disponível para avatar e comandos locais. A seleção fica apenas na memória do processo: recarregar a página preserva a escolha, reiniciar o servidor volta ao modo de inicialização. Banco e boot não são alterados. Outras abas com seleção antiga são impedidas de enviar perguntas ao novo provedor até consultar a configuração; não há reenvio automático.
 
-A prévia do tablet na porta 8767 foi instalada antes desse seletor. Esta mudança foi verificada em navegador desktop e móvel emulado; não declarar atualização física sem nova transferência autorizada.
+A prévia `8767` antecede o seletor; a `8769` permite escolher o modelo, mas ainda exige a chave no ambiente. O campo de chave requer a versão atualizada de `index.html` e `sagi.py`.
 
-## Preparação privada do backend, uma vez por execução
+## Alternativa: configurar no terminal em vez do painel
 
 Use shell privado do Termux ou computador autorizado, na pasta da cópia atualizada. Não coloque chave em chat, argumentos, arquivos versionados, JavaScript ou logs. O projeto não tem loader `.env`.
 
@@ -47,7 +47,7 @@ Como alternativa para iniciar diretamente pela CLI, confirme previamente os term
 - Envia somente a pergunta atual junto à persona; sem histórico, memória de conversa, áudio, arquivos ou tools. Cada chamada não recebe turnos anteriores.
 - Contexto local limitado a 700 caracteres; resposta limitada a 320 tokens e chamada HTTP a 30 s. Interface cancela espera após 35 s.
 - Sem streaming. Timeout, erro de rede, 429 ou 5xx mostra erro sem troca de provedor.
-- Em 401/403, confira chave, acesso e termos; encerre e reinicie o processo local, recarregue a página e só então decida se fará uma pergunta nova. A recuperação não reenvia automaticamente a pergunta anterior.
+- Em 401/403, confira chave, acesso e termos. Para corrigir uma chave, aplique **Offline**, substitua a chave no painel e confirme de novo as condições do modelo. A recuperação não reenvia automaticamente a pergunta anterior.
 - Cancelar na interface aborta a solicitação do navegador, mas não garante que upstream pare processamento ou cobrança.
 
 Esta seleção visual foi testada com respostas simuladas, sem chamada NVIDIA real, medição de latência real ou avaliação de qualidade PT-BR. Ver [privacidade](privacy.md), [arquitetura](architecture.md) e [instalação](installation.md).
