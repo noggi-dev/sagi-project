@@ -4,7 +4,6 @@ import os
 import sys
 import tempfile
 import threading
-import tempfile
 import sqlite3
 from contextlib import closing
 import unittest
@@ -97,6 +96,52 @@ class SettingsHTTP(unittest.TestCase):
                 sagi, 'post', return_value={'choices': [{'message': {'content': 'ok'}}]}) as send:
             self.assertEqual(self.api.provider.reply('synthetic question'), 'ok')
             send.assert_called_once()
+
+    def test_session_key_is_write_only_and_requires_separate_activation(self):
+        route = '/settings/key'
+        self.api.private_key = None
+        secret = 'synthetic-session-credential'
+        selection = {'mode': 'nvidia', 'model': sagi.NVIDIA_MODEL, 'trial_confirmed': True}
+        with patch.object(sagi, 'post') as send:
+            for key in ('synthetic-first-credential', secret):
+                status, data = self.request('POST', route, {'key': key})
+                self.assertEqual(status, 200)
+                self.assertTrue(data['nvidia']['key_configured'])
+                self.assertEqual(data['mode'], 'offline')
+                self.assertNotIn(key, json.dumps(data))
+            self.assertEqual(self.request('GET', route)[0], 404)
+            self.assertEqual(self.select(selection)[0], 200)
+            for key in (None, 'synthetic-other-credential'):
+                self.assertEqual(self.request('POST', route, {'key': key})[0], 409)
+            for path in ('/', '/index.html', '/settings'):
+                self.assertNotIn(secret, str(self.request('GET', path)))
+            send.assert_not_called()
+            send.return_value = {'choices': [{'message': {'content': 'simulada'}}]}
+            self.assertEqual(self.request('POST', '/chat', {'text': 'teste'})[0], 200)
+            self.assertEqual(send.call_args.args[2]['Authorization'], 'Bearer '+secret)
+            self.select({'mode': 'offline'})
+            status, data = self.request('POST', route, {'key': None})
+            self.assertEqual(status, 200)
+            self.assertFalse(data['nvidia']['key_configured'])
+            self.assertIsNone(self.api.private_key)
+            self.assertEqual(self.select(selection)[0], 503)
+            send.assert_called_once()
+
+    def test_session_key_rejects_unauthorized_invalid_and_busy_writes(self):
+        route = '/settings/key'
+        self.api.private_key = 'synthetic-original-credential'
+        value = {'key': 'synthetic-replacement-credential'}
+        for field, bad in [('Origin', 'https://invalid.test'), ('Host', 'invalid.test'),
+                           ('Content-Type', 'text/plain'), ('X-Sagi', 'invalid')]:
+            self.assertEqual(self.request('POST', route, value, {**self.headers, field:bad})[0], 403)
+        for payload in ({}, {**value, 'mode': 'offline'}, {'key': 1}, {'key': ''},
+                        {'key': 'short'}, {'key': 'a'*513}, {'key': value['key']+'\n'}):
+            status, data = self.request('POST', route, payload)
+            self.assertEqual(status, 400)
+            self.assertNotIn(value['key'], str(data))
+        with self.api.gate:
+            self.assertEqual(self.request('POST', route, value)[0], 409)
+        self.assertEqual(self.api.private_key, 'synthetic-original-credential')
 
     def test_private_key_is_server_start_snapshot(self):
         with patch.dict(os.environ, {}, clear=True):

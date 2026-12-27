@@ -133,6 +133,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     assert.equal(await filePage.locator('#settingsForm').isVisible(),false);
     assert.match(await filePage.locator('#settingsActive').textContent(),/Arquivo offline/);
     await filePage.keyboard.press('h');
+    assert.equal(await filePage.locator('#keyForm').isVisible(),false);
     await filePage.keyboard.press('/');
     await filePage.locator('#question').fill('dormir');
     await filePage.keyboard.press('Enter');
@@ -312,12 +313,23 @@ async function settingsFlow(browser,serverState,failures){
   await page.locator('#settingsMode').selectOption('nvidia');
   assert.equal(await page.locator('#settingsModel').inputValue(),'nvidia/nemotron-3.5-lightning-30b-a3b');
   const before=inferenceCount();
+  const keyField=page.locator('#nvidiaKey');
+  assert.equal(await keyField.getAttribute('type'),'password');
+  assert.equal(await keyField.inputValue(),'');
+  await keyField.fill('synthetic-credential-for-browser');
+  await page.locator('#saveKey').click();
+  await page.waitForFunction(()=>document.getElementById('keyStatus').textContent.includes('recebida'));
+  assert.equal(await keyField.inputValue(),'');
+  assert.equal(await page.locator('#settingsMode').inputValue(),'nvidia');
+  assert(!((await page.content()).includes('synthetic-credential-for-browser')));
+  assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await page.locator('#settingsApply').click();
   assert.match(await page.locator('#settingsStatus').textContent(),/Confirme acesso/);
   await page.locator('#trialConfirmed').check();
   await page.locator('#settingsApply').click();
   await page.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Modelo selecionado'));
   assert.match(await page.locator('#provider').textContent(),/NVIDIA/);
+  assert.equal(await keyField.isDisabled(),true);
   assert.equal(inferenceCount(),before,'selecionar não pode executar inferência');
   await page.locator('#settingsModel').selectOption('nvidia/nemotron-3-nano-30b-a3b');
   assert.equal(await page.locator('#trialConfirmed').isChecked(),false);
@@ -369,13 +381,40 @@ async function settingsFlow(browser,serverState,failures){
   }
   await page.close();
  }
- const noKey=await startServer(0,false);
+ let noKey=await startServer(0,false);
  try{
   const p=await browser.newPage({viewport:{width:390,height:844}});await p.goto(`http://127.0.0.1:${noKey.port}/`);await p.keyboard.press('h');
   await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('ausente'));
   await p.locator('#settingsMode').selectOption('nvidia');await p.locator('#trialConfirmed').check();await p.locator('#settingsApply').click();
   await p.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Chave NVIDIA ausente'));
-  assert.match(await p.locator('#settingsActive').textContent(),/SIMULADO/);await p.close();
+  assert.match(await p.locator('#settingsActive').textContent(),/SIMULADO/);
+  const key=p.locator('#nvidiaKey'),before=inferenceCount();
+  await key.fill('short');await key.press('Enter');
+  assert.match(await p.locator('#keyStatus').textContent(),/Confira/);
+  assert.equal(await key.inputValue(),'');
+  await key.fill('synthetic-temporary-credential');await key.press('Enter');
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('configurada'));
+  assert.equal(await key.inputValue(),'');assert.equal(await p.locator('#trialConfirmed').isChecked(),false);
+  await p.goto(`http://127.0.0.1:${noKey.port}/index.html`);await p.keyboard.press('h');
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('configurada'));
+  assert.equal(await key.inputValue(),'');
+  await p.locator('#removeKey').click();
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('ausente'));
+  await key.fill('synthetic-not-submitted');await p.locator('#sprite').click();
+  assert.equal(await key.inputValue(),'');
+  await p.keyboard.press('h');await p.waitForFunction(()=>!settingsRequest);
+  await p.route('**/settings/key',r=>r.abort());
+  await key.fill('synthetic-network-error');await p.locator('#saveKey').click();
+  await p.waitForFunction(()=>document.getElementById('keyStatus').textContent.includes('Reabra'));
+  assert.equal(await key.inputValue(),'');assert.equal(inferenceCount(),before);
+  await p.unroute('**/settings/key');
+  await key.fill('synthetic-until-restart');await p.locator('#saveKey').click();
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('configurada'));
+  await stopServer(noKey.child);noKey=await startServer(noKey.port,false);
+  await p.reload();await p.keyboard.press('h');
+  await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('ausente'));
+  assert.equal(await key.inputValue(),'');
+  await p.close();
  }finally{await stopServer(noKey.child)}
- console.log('PASS: escolha visual, confirmação por modelo, ID custom, chave ausente, troca offline, labels e aba antiga sem inferência.');
+ console.log('PASS: escolha visual, confirmação por modelo, ID custom, cadastro e remoção da chave de sessão, reinício, troca offline, labels e aba antiga sem inferência.');
 }

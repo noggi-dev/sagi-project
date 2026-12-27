@@ -282,8 +282,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(404, {})
         self.send_data(200, self.server.page, 'text/html')
 
+    def update_settings(self, body):
+        if self.path == '/settings/key':
+            if set(body) != {'key'}:
+                raise ValueError()
+            key = body['key']
+            if key is not None and (not isinstance(key, str) or not re.fullmatch(r'[!-~]{16,512}', key)):
+                return self.send_data(400, {'error': 'Confira a chave: use de 16 a 512 caracteres ASCII sem espaços.'})
+            if self.server.provider.mode == 'nvidia':
+                return self.send_data(409, {'error': 'Aplique o modo offline antes de trocar ou remover a chave.'})
+            self.server.private_key = key
+        else:
+            if body == {'mode': 'offline'}:
+                requested = Provider('offline')
+            elif (set(body) == {'mode', 'model', 'trial_confirmed'} and body['mode'] == 'nvidia'
+                  and body['trial_confirmed'] is True):
+                model = validate_nvidia_model(body['model'])
+                key = self.server.private_key
+                if not isinstance(key, str) or not re.fullmatch(r'[!-~]+', key):
+                    return self.send_data(503, {'error': 'Chave NVIDIA ausente ou inválida. Configure-a no painel.'})
+                requested = Provider('nvidia', model, key=key)
+                requested.trial_confirmed = True
+            else:
+                raise ValueError()
+            self.server.provider = requested
+            self.server.page = self.server.render_page(requested.label).encode()
+        self.send_data(200, settings_data(self.server.provider, self.server.private_key))
+
     def do_POST(self):
-        if self.path == '/settings':
+        if self.path in ('/settings', '/settings/key'):
             if (not self.local() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
                     or self.headers.get('X-Sagi') != self.server.session
                     or self.headers.get_content_type() != 'application/json'):
@@ -295,30 +322,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(size))
                 if not isinstance(body, dict):
                     raise ValueError()
-                if body == {'mode': 'offline'}:
-                    requested = Provider('offline')
-                elif (set(body) == {'mode', 'model', 'trial_confirmed'} and body.get('mode') == 'nvidia'
-                      and isinstance(body.get('model'), str) and body.get('trial_confirmed') is True):
-                    model = validate_nvidia_model(body['model'])
-                    if (not isinstance(self.server.private_key, str) or not self.server.private_key
-                            or any(ord(char) < 33 or ord(char) > 126 for char in self.server.private_key)):
-                        raise Unavailable('invalid private key')
-                    requested = Provider('nvidia', model, key=self.server.private_key)
-                    requested.trial_confirmed = True
-                else:
-                    raise ValueError()
+                if not self.server.gate.acquire(False):
+                    return self.send_data(409, {'error': 'Há outra operação em andamento.'})
+                try:
+                    return self.update_settings(body)
+                finally:
+                    self.server.gate.release()
             except (ValueError, RecursionError):
-                return self.send_data(400, {'error': 'Escolha de provedor inválida.'})
-            except Unavailable:
-                return self.send_data(503, {'error': 'Chave NVIDIA ausente ou inválida. Configure-a no ambiente privado do servidor.'})
-            if not self.server.gate.acquire(False):
-                return self.send_data(409, {'error': 'Há uma pergunta em andamento.'})
-            try:
-                self.server.provider = requested
-                self.server.page = self.server.render_page(requested.label).encode()
-                return self.send_data(200, settings_data(requested, self.server.private_key))
-            finally:
-                self.server.gate.release()
+                return self.send_data(400, {'error': 'Configuração inválida.'})
         if (not self.local() or self.path != '/chat'
                 or self.headers.get('Origin') != 'http://'+self.headers['Host']
                 or self.headers.get('X-Sagi') != self.server.session
