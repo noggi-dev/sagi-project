@@ -48,7 +48,28 @@ def simulated_post(url, payload, headers, timeout=90):
  if text == 'delay': time.sleep(2)
  return {'choices':[{'message':{'content':'Resposta simulada: '+text+' · '+payload['model']}}]}
 sagi.post = simulated_post
-s = server(Fake(), port=int(sys.argv[2]), estado_local=sys.argv[3])
+from companion import Link
+import threading, tempfile
+folder=Path(tempfile.mkdtemp(dir=Path(sys.argv[4]).parent))
+pc=Link(folder/'pc',desktop=True,port=0)
+pc.start('127.0.0.1')
+class LocalTablet(Link):
+ def start(self, address):
+  assert address=='192.168.1.8'
+  super().start('127.0.0.1')
+ def snapshot(self):
+  return {**super().snapshot(),'address':'192.168.1.8'}
+pad=LocalTablet(folder/'pad',port=pc.port)
+def desktop_user():
+ while True:
+  state=pc.snapshot()
+  try:
+   if state['code'] and not state['confirmed']: pc.approve(state['code'])
+   if state['demo']=='pending': pc.decide('deny')
+  except ValueError: pass
+  time.sleep(.1)
+threading.Thread(target=desktop_user,daemon=True).start()
+s = server(Fake(), port=int(sys.argv[2]), estado_local=sys.argv[3], link=pad)
 print(s.server_port, flush=True)
 s.serve_forever()
 `;
@@ -96,6 +117,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
+    await deviceFlow(browser,serverState,failures);
+    if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
       for (const route of ['/', '/index.html']) {
         const page = await browser.newPage({ viewport });
@@ -193,6 +216,10 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     await page.locator('#history li').first().waitFor({ state: 'visible' });
     assert((await page.locator('#history li').count()) > 0, 'real local metrics history has rows');
 
+    await page.route('**/metrics',route=>route.fulfill({json:{history_ok:true,samples:[{at:1,battery_pct:17}]}}));
+    await page.evaluate(()=>loadMetrics());
+    assert.match(await page.locator('#metricsState').textContent(),/desatualizada/);
+    await page.unroute('**/metrics');
     await page.route('**/metrics', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ uptime_s: 9, cpu_s: 0.4, rss_kib: 2048, history_ok: true, samples: [] }) }));
     await page.evaluate(() => loadMetrics());
     await page.waitForFunction(() => document.querySelector('#historyState').textContent === 'Histórico vazio.');
@@ -431,4 +458,46 @@ async function settingsFlow(browser,serverState,failures){
   await p.close();
  }finally{await stopServer(noKey.child)}
  console.log('PASS: escolha visual, confirmação por modelo, ID custom, cadastro e remoção da chave de sessão, reinício, troca offline, labels e aba antiga sem inferência.');
+}
+
+async function deviceFlow(browser,server,failures){
+  const page=await browser.newPage({viewport:{width:800,height:1280}});
+  page.on('pageerror',error=>failures.push(error.message));
+  page.setDefaultTimeout(9000);
+  const el=id=>page.locator('#'+id);
+  const state=value=>page.waitForFunction(s=>document.getElementById('devices').dataset.state===s,value);
+  await page.goto(`http://127.0.0.1:${server.port}/index.html`);
+  await postQuestion(page,'Sagi, conecta no meu notebook');
+  await state('disconnected');
+  assert.equal(await el('lab').getAttribute('aria-hidden'),'false');
+  assert.equal(await el('peerName').textContent(),'Notebook');
+  for(const [width,height] of [[800,1280],[1280,800],[844,390],[533,648],[320,568]]){
+    await page.setViewportSize({width,height});
+    await el('connect').scrollIntoViewIfNeeded();
+    assert(await el('lab').evaluate(e=>e.scrollWidth<=e.clientWidth));
+    const button=await el('connect').boundingBox();assert(button.height>=44&&button.x>=0&&button.x+button.width<=width);
+  }
+  await page.setViewportSize({width:533,height:648});
+  await el('peerAddress').fill('https://example.invalid');await el('connect').click();
+  await page.waitForFunction(()=>document.getElementById('linkInfo').textContent.includes('IPv4 privado'));
+  await el('peerAddress').fill('192.168.1.8');await el('connect').click();await state('comparing');
+  assert.match(await el('pairCode').textContent(),/^\d{3} \d{3} \d{3}$/);
+  assert.equal(await el('demoRequest').isVisible(),false);
+  await el('disconnect').click();await state('disconnected');
+  await el('connect').click();await state('comparing');
+  await el('approve').click();await state('connected');
+  assert.match(await el('peerName').textContent(),/Linux/);
+  await page.locator('#permissions summary').click();await el('demoRequest').click();
+  await page.waitForFunction(()=>document.getElementById('demoState').dataset.state==='denied');
+  await el('disconnect').click();await state('disconnected');
+  assert.equal(await el('connect').textContent(),'Reconectar');
+  await el('connect').click();await state('connected');
+  await page.goto(`http://127.0.0.1:${server.port}/`);await page.keyboard.press('h');await state('connected');
+  page.once('dialog',dialog=>dialog.accept());await el('forget').click();await state('disconnected');
+  assert.equal(await el('forget').isVisible(),false);
+  await page.keyboard.press('Escape');
+  await page.locator('#sprite').click();
+  assert.equal(inferenceCount(),0);
+  await page.close();
+  console.log('PASS: pareamento TLS em loopback, recusa, reconexão, revogação, demonstração negada, retrato e paisagem.');
 }

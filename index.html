@@ -20,28 +20,45 @@ body{margin:0;background:#040411;color:#f5f5fc;font:16px system-ui,sans-serif;ov
 #caption{position:absolute;z-index:4;bottom:6%;left:50%;transform:translateX(-50%) translateY(6px);max-width:90%;width:max-content;text-align:center;background:#08091bf7;border-radius:16px;padding:12px 20px;font-size:clamp(15px,2vw,20px);font-weight:600;line-height:1.42;opacity:0;transition:opacity .17s,transform .17s;pointer-events:none;white-space:pre-line}
 #caption.on{opacity:1;transform:translateX(-50%)}
 #caption.live{border-bottom:3px solid #2cebd2}
-#lab{position:absolute;inset:0;overflow:auto;touch-action:pan-y;padding:clamp(23px,6vw,88px) 8vw max(24vh,160px);visibility:hidden;opacity:0;transition:opacity .36s,visibility .36s;scrollbar-width:thin}
-.lab #world{touch-action:pan-y}.lab #sky{opacity:.1}
-.lab #lab{opacity:1;visibility:visible;transition-delay:.24s}
+#lab{--mint:#4afadf;--orange:#ff663b;--lilac:#b897ff;position:absolute;inset:0 0 clamp(132px,25vmin,212px);overflow:auto;touch-action:pan-y;padding:clamp(16px,4vw,46px);visibility:hidden;opacity:0;transition:opacity .24s,visibility .24s;scrollbar-width:thin;background:linear-gradient(125deg,#14102c99 0%,transparent 60%),linear-gradient(#5843d119 1px,transparent 1px),linear-gradient(90deg,#5843d119 1px,transparent 1px),#070716;background-size:auto,34px 34px,34px 34px,auto;border-bottom:1px solid #493678}
+.lab #world{touch-action:pan-y}
+#dock{display:none}.lab #dock{position:absolute;bottom:clamp(32px,8vmin,76px);left:5vw;max-width:calc(95vw - clamp(104px,21vmin,196px) - 30px);color:#c7bdf2;font:600 13px/1.6 monospace;overflow-wrap:anywhere}
+.lab #dock b{display:block;color:#50ffe2;text-transform:uppercase;letter-spacing:.15em}.lab #dock b:before{content:'◆ ';color:#ff652e}
+@media(min-height:481px){.lab #world:not(:has(#caption.on)) #dock{display:block}}.lab #sky{opacity:.18}
+.lab #lab{opacity:1;visibility:visible}
 .lab #sprite{width:clamp(104px,21vmin,196px);height:clamp(104px,21vmin,196px);left:calc(100% - clamp(52px,10.5vmin,98px) - 12px);top:calc(100% - clamp(52px,10.5vmin,98px) - 12px)}
-.lab #caption{max-width:calc(100% - clamp(104px,21vmin,196px) - 40px);left:12px;transform:none;font-size:15px}
-main{max-width:990px;margin:auto}
-header,.stat,dl,header div{display:flex;align-items:center;justify-content:space-between}
-header,dt,h2,.tag{font:bold 12px/1.4 monospace;text-transform:uppercase;letter-spacing:.1em}
-header{color:#45fbe2}
-header div{gap:9px}
-header div:before{content:"";width:8px;height:8px;border-radius:50%;background:#45fbe2;box-shadow:0 0 10px #1cf5cb}
-h1{margin:.4em 0 .34em;font-size:clamp(48px,8vw,100px);line-height:1.06;letter-spacing:-.06em}
-h1 b{color:#ff581e}
-p{color:#bebbd6;line-height:1.5;margin:0 0 2em}
-dl{align-items:flex-start;gap:18px;margin:30px 0 38px;flex-wrap:wrap}
-dt,h2{color:#9d9ebd}
-dd{margin:6px 0 0;font-weight:600;font-size:clamp(22px,3.5vw,40px);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
-h2{margin-top:0}
-.stat{padding:16px 0;border-top:1px solid #2e3049;gap:18px;font-size:clamp(16px,2vw,21px)}
-.tag{color:#c4bfd8;letter-spacing:.02em;text-align:right;font-size:12px}
-.active{color:#45fbe2}
-#lab p:last-child{margin-top:24px;font-size:14px}
+.lab #caption{max-width:calc(100% - clamp(104px,21vmin,196px) - 40px);left:12px;transform:none;font-size:15px;bottom:3%;max-height:19vh}
+main{max-width:1080px;margin:auto}
+header,.stat,header div,.title,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,dt,h2,.tag,.eyebrow{font:700 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.09em}
+header{color:var(--mint);border-bottom:1px solid #61548f;padding-bottom:10px}
+header div:before{content:'';background:var(--mint);width:9px;height:9px;transform:rotate(45deg)}
+h1{margin:14px 0 20px;font:900 italic clamp(41px,8vw,80px)/1 system-ui;letter-spacing:-.066em;text-transform:uppercase}
+h1 b{color:var(--orange);margin-left:.08em}.title:after{content:'';height:23px;flex:1;background:repeating-linear-gradient(115deg,transparent 0 5px,#8657fe 5px 9px);mask-image:linear-gradient(to right,transparent,#000)}
+p{color:#c3bfdf;line-height:1.48;margin:0 0 12px}dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 18px}
+dt,.eyebrow{color:#bbb5de}dd{margin:4px 0 0;font-weight:700;font-size:clamp(16px,3.2vw,28px);letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';color:var(--orange)}
+.stat{padding:12px 0;border-top:1px solid #343056;font-size:15px;flex-wrap:wrap}
+.tag{color:#d7d2eb;letter-spacing:.01em;text-align:right;max-width:100%;overflow-wrap:anywhere}
+.active{color:var(--mint)}.grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
+.tile{min-width:0;background:linear-gradient(125deg,#191631,#100f25);border:1px solid #474064;padding:clamp(15px,3vw,24px);clip-path:polygon(0 0,calc(100% - 19px) 0,100% 19px,100% 100%,0 100%)}
+#devices{background:linear-gradient(117deg,#2d2060,#171234 70%);border-top:3px solid #9b66ff}
+#devices strong{font-size:clamp(22px,4vw,31px);letter-spacing:-.04em;overflow-wrap:anywhere}
+#devices .bar{margin-bottom:10px;flex-wrap:wrap}#linkState{background:#08082091;padding:7px 10px;color:#ffb499;border-left:3px solid var(--orange)}
+#devices[data-state=connected] #linkState{color:var(--mint);border-color:var(--mint)}
+#lab button,#lab select,#lab input:not([type=checkbox]){color:inherit;background:#09091e;border:1px solid #665c8f;border-radius:6px;min-height:44px;padding:9px 12px;font:inherit;max-width:100%;min-width:0}
+#lab input{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+#lab button{font-weight:700;cursor:pointer}#lab button.primary,#lab #settingsApply{color:#070720;background:var(--mint);border-color:var(--mint);border-radius:2px;clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
+#lab button:focus-visible,#lab :focus-visible{outline:3px solid #ff9658;outline-offset:-4px}#lab button:hover{border-color:var(--mint)}#lab button:disabled{cursor:not-allowed;opacity:.58}
+#lab summary{color:#e1d8ff;cursor:pointer;min-height:44px;padding:12px 0;font-weight:600}
+#devices form,.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}#devices input{flex:1 1 140px}#devices .primary{flex:1 1 auto}
+#devices label,#devices p,#metrics p{font-size:14px}#devices code{display:block;color:var(--mint);font-size:24px;letter-spacing:.08em;margin-bottom:8px}
+#devices details{border-top:1px solid #5b5089}#devices ul{margin:0 0 10px;padding-left:20px;font-size:14px;line-height:1.65;color:#dbd5ee}
+#lab [hidden]{display:none!important}#lab .tag{user-select:text}.tile>p:last-child{margin:0}
+#lab .sensors{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.sensors div{border-left:2px solid #9665fc;padding:6px 10px;background:#09091f}.sensors span{display:block;overflow-wrap:anywhere;font-size:16px;font-weight:650;margin-top:5px}.sensors .eyebrow{font-size:12px;color:#cbb7ff}
+@media(min-width:740px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}#settings{grid-row:span 2}.grid>#services{grid-column:1/-1}}
+@media(max-width:410px){header,dt,.tag{font-size:10px}#lab dl{grid-template-columns:repeat(2,minmax(0,1fr))}#lab .sensors{grid-template-columns:1fr}}
+@media(max-height:480px){#lab{bottom:0;right:118px;padding:12px}.lab #caption{display:none}h1{font-size:37px}.lab #sprite{left:calc(100% - 58px);top:calc(100% - 60px)}}
 @media(min-aspect-ratio:1/1){body:not(.lab) #sagi{mask-image:none;-webkit-mask-image:none}body:not(.lab) #sprite{top:51.5%}}
 @media(max-width:580px){header,dt,h2,.tag{font-size:11px}#lab{padding-left:6vw;padding-right:6vw}dl{margin:24px 0;gap:20px}dd{font-size:21px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -52,9 +69,10 @@ h2{margin-top:0}
 #caption.long{pointer-events:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
 #micIndicator{position:fixed;z-index:5;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 14px;border:1px solid #45fbe2;border-radius:999px;background:#08091bf2;color:#45fbe2;font:600 13px system-ui;pointer-events:none}#micIndicator[hidden]{display:none}
 
-#lab:has(#metrics:not([hidden])){bottom:clamp(128px,25vmin,220px);padding-bottom:20px}
+
+#metricsState.stale{color:#ffb499}
 #metricsState,#historyState{margin-bottom:12px}
-#metrics{margin:24px 0;border-top:1px solid #2e3049;padding-top:12px}
+
 #metrics dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
 #metrics dl>div{min-width:0;overflow-wrap:anywhere}#metrics dd{font-size:clamp(18px,3vw,27px)}
 #metrics .stat{font-size:14px;padding:10px 0}#metrics details{border-top:1px solid #2e3049;padding:8px 0;color:#bebbd6}
@@ -62,7 +80,7 @@ h2{margin-top:0}
 #metrics ul{margin:8px 0;padding-left:20px;font:13px/1.6 monospace;overflow-wrap:anywhere}
 @media(max-width:480px){#metrics dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:350px){#metrics dl{grid-template-columns:1fr}}
-#settings{margin:24px 0;border-top:1px solid #2e3049;padding-top:12px;min-width:0}
+
 #settings form:not([hidden]){display:grid;gap:12px;min-width:0}#settings label{display:grid;gap:6px;color:#bebbd6;font-size:14px}
 #settings select,#settings input,#settings button{min-width:0;width:100%;min-height:44px;padding:9px 12px;border:1px solid #4d496e;border-radius:10px;background:#09091e;color:#f5f5fc;font:inherit;overflow-wrap:anywhere}
 #settings input[type=checkbox]{width:22px;height:22px;min-height:22px;accent-color:#45fbe2}
@@ -80,37 +98,31 @@ h2{margin-top:0}
 <body data-sleep-seconds="120">
 <div id="world">
 <div id="sky" aria-hidden="true"></div>
+<div id="dock"><b id="dockState">Sagi · local</b>Toque na Sagi para voltar</div>
 <section id="lab" aria-hidden="true">
 <main>
-<header><div>Sagi / M8_4G</div><time id="clock"></time></header>
-<h1>Homelab<b>↗</b></h1>
-<p>Painel local · Android 13 · 2 GB de RAM · 32 GB de armazenamento total</p>
+<header><div>Sagi / Sagitário</div><time id="clock"></time></header>
+<div class="title"><h1>Homelab<b>↗</b></h1></div>
 <dl>
-<div><dt>Sessão aberta</dt><dd id="uptime">00:00:00</dd></div>
+<div><dt>Sessão aberta</dt><dd id="uptime">—</dd></div>
 <div><dt>Animação</dt><dd id="rate">—</dd></div>
 <div><dt>Tela da página</dt><dd id="resolution">—</dd></div>
 </dl>
-<section id="metrics" hidden>
-<h2>Servidor local</h2>
-<p id="metricsState" role="status">Carregando…</p>
-<dl>
-<div><dt>Tempo ativo do servidor</dt><dd id="serverUptime">—</dd></div>
-<div><dt>CPU Python acumulada</dt><dd id="serverCpu">—</dd></div>
-<div><dt>RAM Python</dt><dd id="serverRss">—</dd></div>
-</dl>
-<div class="stat">Bateria<span class="tag" id="battery">—</span></div>
-<div class="stat">Temperatura<span class="tag" id="temperature">—</span></div>
-<details id="metricsDetails">
-<summary id="metricsSummary">Histórico de serviço</summary>
-<p id="historyState">Carregando…</p><ul id="history"></ul>
-</details>
+<div class="grid">
+<section class="tile" id="devices" aria-labelledby="devicesTitle">
+<h2 id="devicesTitle">Dispositivos</h2>
+<div class="bar"><strong id="peerName">Notebook</strong><span class="tag" id="linkState">Não conectado</span></div>
+<p id="linkInfo" role="status">Conexão indisponível. Inicie o servidor local com suporte a notebook.</p>
+<div id="linkControls" hidden>
+<form id="linkForm"><label for="peerAddress">IPv4 local</label><input id="peerAddress" inputmode="text" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Endereço do notebook" required><button class="primary" id="connect">Conectar</button></form>
+<div id="compare" hidden><p>Confira o mesmo código nas duas telas. Se for diferente, recuse.</p><code id="pairCode"></code></div>
+<div class="actions"><button class="primary" id="approve" hidden>Códigos iguais</button><button id="disconnect" hidden>Desconectar</button><button id="forget" hidden>Esquecer</button></div>
+</div>
+<details id="permissions"><summary>Permissões e teste</summary>
+<ul><li>Tela e arquivos: sem acesso</li><li>Mouse e teclado: sem acesso</li><li>Microfone do notebook: sem acesso</li></ul>
+<p id="demoState">Rascunho de teste: sem autorização.</p><button id="demoRequest" hidden>Solicitar demonstração</button></details>
 </section>
-<h2>Serviços</h2>
-<div class="stat">Avatar da Sagi<span class="tag active">Em execução</span></div>
-<div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
-<div class="stat">Servidor da Sagi<span class="tag" id="server">Não conectado</span></div>
-<div class="stat">Provedor escolhido<span class="tag" id="provider">Demonstração offline</span></div>
-<section id="settings" hidden aria-labelledby="settingsTitle">
+<section id="settings" class="tile" hidden aria-labelledby="settingsTitle">
 <h2 id="settingsTitle">Modelo de conversa</h2>
 <p id="settingsActive">Provedor ativo ainda não confirmado.</p>
 <form id="keyForm" hidden autocomplete="off">
@@ -134,8 +146,28 @@ h2{margin-top:0}
 <button id="settingsTalk" type="button">Conversar com a Sagi</button>
 </form>
 </section>
-<div class="stat">Notebook<span class="tag">Não pareado</span></div>
-<p>Deslize para a esquerda na tela principal para digitar. A memória e o armazenamento do cabeçalho são capacidades nominais.</p>
+<section id="metrics" class="tile" hidden>
+<h2>Saúde do tablet</h2>
+<p id="metricsState" role="status">Carregando…</p>
+<div class="sensors"><div><span class="eyebrow">Bateria</span><span id="battery">—</span></div><div><span class="eyebrow">Temperatura</span><span id="temperature">—</span></div></div>
+<dl>
+<div><dt>Servidor</dt><dd id="serverUptime">—</dd></div>
+<div><dt>CPU acumulada</dt><dd id="serverCpu">—</dd></div>
+<div><dt>RAM Python</dt><dd id="serverRss">—</dd></div>
+</dl>
+
+<details id="metricsDetails">
+<summary id="metricsSummary">Histórico de serviço</summary>
+<p id="historyState">Carregando…</p><ul id="history"></ul>
+</details>
+</section>
+<section id="noMetrics" class="tile"><h2>Saúde do tablet</h2><p>Bateria e temperatura indisponíveis. Monitoramento local desativado.</p></section>
+<section id="services" class="tile"><h2>Serviços</h2>
+<div class="stat">Avatar da Sagi<span class="tag active">Em execução</span></div>
+<div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
+<div class="stat">Servidor da Sagi<span class="tag" id="server">Não conectado</span></div>
+<div class="stat">Provedor escolhido<span class="tag" id="provider">Demonstração offline</span></div>
+</section></div>
 </main>
 </section>
 <div id="sprite" tabindex="0" role="button" aria-label="Sagi. Toque para interagir. Deslize para cima ou pressione H para abrir o homelab. Segure para ativar os comandos de voz.">
@@ -193,6 +225,7 @@ const $=id=>document.getElementById(id);
 const sprite=$('sprite'), world=$('world'), caption=$('caption');
 let reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+const companionMode=document.body.dataset.desktop==='true';
 const sleepSetting=Number(document.body.getAttribute?document.body.getAttribute('data-sleep-seconds'):NaN);
 const sleepSeconds=Number.isFinite(sleepSetting)&&sleepSetting>=30&&sleepSetting<=3600?sleepSetting:120;
 const Voice=window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -206,7 +239,7 @@ function deriveAvatarState(t=now()){
  if(listener)return 'listening';
  if(busy)return 'thinking';
  if(sleeping)return 'sleep';
- if(typeof navigator!=='undefined'&&navigator.onLine===false||avatarEvent==='disconnected')return 'disconnected';
+ if(avatarEvent==='disconnected')return 'disconnected';
  if(t<surpriseUntil)return 'surprised';
  if(t<talking)return 'responding';
  if(t<joy)return 'happy';
@@ -215,10 +248,11 @@ function deriveAvatarState(t=now()){
 }
 function setAvatarEvent(name){avatarEvent=name;if(name==='wake'||name==='panel-open')surpriseUntil=now()+700;}
 function resetSleep(){clearTimeout(sleepTimer);sleepTimer=null;if(sleepSeconds>0&&!busy&&!listener&&$('entry').hidden&&!document.hidden)sleepTimer=setTimeout(()=>{if(!busy&&!listener&&$('entry').hidden){sleeping=true;setAvatarEvent('sleep')}},sleepSeconds*1000)}
+let lastStatic='';
 let tx=0,ty=0,x=0,y=0, gazeExpiry=0, drift=0, blink=0,nextBlink=now()+2200;
 let press=null,lastTap=-1000, count=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const attr=(id,key,v)=>$(id).setAttribute(key,v);
+const attr=(id,key,v)=>{const el=$(id);if(el.getAttribute(key)!==String(v))el.setAttribute(key,v)};
 const move=(id,v)=>attr(id,'transform',v);
 const sine=Math.sin;
 for(let i=1;i<=38;i++){
@@ -297,7 +331,10 @@ async function loadMetrics() {
   if (request !== metricsRequest || !lab || document.hidden) return;
   latestSamples = Array.isArray(data.samples) ? data.samples.slice(0, 288) : [];
   const latest = latestSamples[0];
-  metricText('metricsState', latest ? 'Última coleta: ' + sampleTime(latest.at) : 'Servidor disponível.');
+  const age=latest?Date.now()/1000-latest.at:0;
+  const stale=latest&&(!Number.isFinite(age)||age>600||age< -60);
+  metricText('metricsState', latest ? (stale?'Leitura desatualizada · ':'')+'Última coleta: ' + sampleTime(latest.at) : 'Servidor disponível.');
+  $('metricsState').className=stale?'stale':'';
   $('server').textContent = serverLabel;
   $('server').className = 'tag active';
   metricText('serverUptime', duration(data.uptime_s));
@@ -342,6 +379,83 @@ function report(){
  $('voiceStatus').textContent=!Voice?'Sem suporte':listener?'Ouvindo':voiceOK?'Sob demanda':'Inativa';
  $('voiceStatus').className='tag'+(listener?' active':'');
 }
+const devicesEnabled=false; // SAGI_DEVICES
+let deviceTimer,deviceController,deviceState='',sentPose='',poseAt=0,devicePending=false;
+const pairingMessages={
+ disconnected:'No notebook, abra Conversar e escolha Receber tablet. Digite aqui o IPv4 mostrado lá.',
+ searching:'Procurando no endereço informado…', comparing:'Pedido de pareamento · expira em 90 segundos.',
+ connected:'Presença visual ativa. Nenhuma conversa é compartilhada.',
+ reconnecting:'Conexão perdida. Tentando reconectar; os comandos locais continuam disponíveis.',
+ rejected:'Conexão recusada, código expirado ou identidade diferente. Confira os dois aparelhos.',
+ unavailable:'Notebook não encontrado. Confira o endereço, a rede Wi-Fi e se o aplicativo está aberto.'
+};
+function showDevice(data){
+ const state=data.state,connected=state==='connected',comparing=state==='comparing';
+ const active=['searching','reconnecting','comparing','connected'].includes(state);
+ if(deviceState!==state){
+  if(connected){joy=now()+1550;notice('Notebook conectado.',2400)}
+  else if(comparing)curious=now()+2000;
+  else if(deviceState==='connected'&&state==='reconnecting'){setAvatarEvent('disconnected');notice('Notebook desconectado. Continuo aqui.',3200)}
+  if(state!=='reconnecting'&&deviceState==='reconnecting')setAvatarEvent('idle');
+  sentPose='';deviceState=state;
+ }
+ $('devices').dataset.state=state;$('linkControls').hidden=false;
+ $('dockState').textContent=connected?'Notebook conectado':comparing?'Conferir código':'Sagi · local';
+ $('peerName').textContent=data.paired?data.name:comparing?'Notebook Linux · candidato':'Notebook';
+ $('linkState').textContent=({connected:'Conectado',comparing:'Conferir código',searching:'Procurando',reconnecting:'Reconectando'})[state]||'Desconectado';
+ $('linkInfo').textContent=data.confirmed?'Código confirmado aqui. Aguardando o notebook.':pairingMessages[state];
+ $('linkForm').hidden=active;
+ if(!$('peerAddress').value&&data.address)$('peerAddress').value=data.address;
+ $('connect').textContent=data.paired?'Reconectar':'Conectar';
+ $('compare').hidden=!comparing;$('pairCode').textContent=data.code;
+ $('approve').hidden=!comparing||data.confirmed;$('disconnect').hidden=!active;
+ $('disconnect').textContent=comparing?'Recusar':state==='searching'?'Cancelar':'Desconectar';
+ $('forget').hidden=!data.paired;
+ const demo=({pending:'Pedido enviado. Aprove ou recuse no notebook.',running:'Demonstração ativa · pare no notebook.',stopped:'Interrompida localmente.',denied:'Pedido recusado.',expired:'Pedido expirado.',done:'Concluída. Permissão encerrada.'})[data.demo];
+ if(data.demo==='done'&&$('demoState').dataset.state!=='done')joy=now()+1300;
+ $('demoState').dataset.state=data.demo;
+ $('demoState').textContent='Rascunho de teste: '+(demo||'sem autorização. O pedido envia apenas uma solicitação de texto fixo à janela da Sagi.');
+ $('demoRequest').hidden=!connected||['pending','running'].includes(data.demo);
+}
+function pauseDevice(){clearTimeout(deviceTimer);if(deviceController)deviceController.abort();deviceController=null;devicePending=false}
+async function device(action,fields={}){
+ if(!devicesEnabled||document.hidden||devicePending||(!action&&deviceController))return;
+ pauseDevice();devicePending=!!action&&action!=='pose';
+ const controller=new AbortController();deviceController=controller;
+ const timeout=setTimeout(()=>controller.abort(),5500);
+ const options={headers:{'X-Sagi':'1','Content-Type':'application/json'},signal:controller.signal};
+ if(action){options.method='POST';options.body=JSON.stringify({action,...fields})}
+ if(action==='connect')$('linkInfo').textContent=pairingMessages.searching;
+ try{
+  const res=await fetch('/device',options);
+  const data=await res.json();if(deviceController!==controller)return;
+  if(res.status===403){$('linkInfo').textContent='Sessão encerrada. Recarregue a página.';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='';return}
+  if(!res.ok){$('linkInfo').textContent=action==='connect'?'Use o IPv4 privado exibido no notebook, sem porta.':(data.error||'Estado alterado. Confira a conexão.');return}
+  if(action==='forget')$('peerAddress').value='';
+  showDevice(data);
+ }catch(error){if(deviceController===controller){$('linkInfo').textContent='Servidor local indisponível. Reabra o painel para consultar.';$('linkState').textContent='Indisponível';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='unavailable'}}
+ finally{
+  clearTimeout(timeout);
+  if(deviceController===controller){
+   deviceController=null;devicePending=false;
+   if(!document.hidden&&['searching','comparing','reconnecting','connected'].includes(deviceState))deviceTimer=setTimeout(()=>device(),deviceState==='connected'?(lab?1600:4000):1100);
+  }
+ }
+}
+function sharePose(state,t){
+ if(deviceState!=='connected'||devicePending||deviceController||document.hidden)return;
+ const pose=['listening','thinking','responding','sleep','happy','surprised'].includes(state)?state:'idle';
+ if((pose!==sentPose&&t-poseAt>300)||(pose!=='idle'&&t-poseAt>8500)){
+  poseAt=t;sentPose=pose;device('pose',{pose});
+ }
+}
+$('linkForm').addEventListener('submit',e=>{e.preventDefault();device('connect',{address:$('peerAddress').value.trim()})});
+$('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').textContent}));
+$('disconnect').addEventListener('click',()=>device('disconnect'));
+$('forget').addEventListener('click',()=>{if(window.confirm('Esquecer o notebook e exigir novo pareamento?'))device('forget')});
+$('demoRequest').addEventListener('click',()=>device('demo'));
+$('devices').addEventListener('keydown',event=>event.stopPropagation());
+
 function stopSettings(){$('nvidiaKey').value='';settingsSerial++;if(settingsRequest)settingsRequest.abort();settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=false}
 function updateSettingsModel(){
  const custom=$('settingsModel').value==='custom';$('customModelLabel').hidden=!custom;$('settingsCustom').hidden=!custom;
@@ -452,7 +566,7 @@ function scene(open){
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
- if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings()}else{stopMetrics();stopSettings()}
+ if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device()}else{stopMetrics();stopSettings()}
  gazeExpiry=0;tx=0;ty=0;
  reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100);
 }
@@ -473,7 +587,7 @@ function eye(which,closed,level){
 function animate(t){
  if(document.hidden){rafId=null;return}
  rafId=requestAnimationFrame(animate);
- if(t-frameTime<(reduce?98:lab?78:39))return;
+ if(t-frameTime<(reduce?98:lab||companionMode?78:39))return;
  frameTime=t;frames++;
  if(t-sample>=1000){fps=Math.round(1000*frames/(t-sample));frames=0;sample=t}
  const state=deriveAvatarState(t);
@@ -487,7 +601,11 @@ function animate(t){
   if(reduce){x=tx;y=ty}else{x+=(tx-x)*.26;y+=(ty-y)*.24}
  }
  if(!reduce&&state!=='sleep'&&state!=='disconnected'&&t>nextBlink){blink=t;nextBlink=t+8000+Math.random()*6000}
- document.body.dataset.avatarState=state;
+ if(devicesEnabled)sharePose(state,t);
+ const still=reduce||state==='sleep'||state==='disconnected';
+ const key=still?state+':'+x+':'+y+':'+!!listener:'';
+ if(still&&key===lastStatic)return;
+ lastStatic=key;document.body.dataset.avatarState=state;
  const phase=reduce?0:t/1000, breath=state==='idle'&&!reduce?sine(phase*.72)*.16:0, funny=state==='happy'||state==='surprised', focus=state==='listening'||state==='thinking';
  const activeMotion=!reduce&&(state==='thinking'||state==='responding'||state==='happy'||state==='surprised');
  const close=blink&&t-blink<138, winking=t<wink, pose=focus?1:t<curious?.7:0;
@@ -567,6 +685,10 @@ function command(phrase){
  s=s.replace(/^sagi[ ,]+/,'').trim();
  if(/^(fecha|fechar|sair|sai|volta|voltar|volte|retorna|retornar)( (do |o )?(home ?lab|painel|servidor))?$/.test(s))scene(false);
  else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
+ else if(/^(conecta|conecte|conectar|parear|pareia)( (no|ao|o|com)( o)?)?( meu)? (notebook|computador)$/.test(s)){
+  scene(true);$('devices').scrollIntoView({block:'start'});curious=now()+1600;
+  notice('Confira o endereço do notebook no painel.',3000);
+ }
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
  else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
  else if(activeBackend)ask(phrase);
@@ -661,8 +783,8 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
- else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings()}if(!rafId)rafId=requestAnimationFrame(animate)}
+ if(document.hidden){pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};
 if(motionQuery.addEventListener)motionQuery.addEventListener('change',motionChanged);
@@ -670,6 +792,7 @@ else if(motionQuery.addListener)motionQuery.addListener(motionChanged);
 window.addEventListener&&window.addEventListener('offline',()=>{setAvatarEvent('disconnected');notice('Sem conexão. A Sagi segue aqui.',4500)});
 window.addEventListener&&window.addEventListener('online',()=>{if(avatarEvent==='disconnected')setAvatarEvent('online');notice('Conexão disponível.',1800)});
 resetSleep();
+if(devicesEnabled)device();
 reportTimer=setInterval(report,1000);
 if(!document.hidden)rafId=requestAnimationFrame(animate);
 </script>
