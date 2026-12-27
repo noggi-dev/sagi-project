@@ -36,9 +36,15 @@ class Fake:
   return 'Resposta simulada: '+text
 if sys.argv[5] == 'key': os.environ['NVIDIA_API_KEY'] = 'synthetic-browser-key'
 else: os.environ.pop('NVIDIA_API_KEY', None)
+from unittest.mock import patch
+real_post = sagi.post
 def simulated_post(url, payload, headers, timeout=90):
  with Path(sys.argv[4]).open('a') as log: log.write(json.dumps(payload['model'])+'\n')
  text=payload['messages'][-1]['content']
+ if text == 'modelo retirado':
+  with patch.object(sagi.urllib.request, 'build_opener') as opener:
+   opener.return_value.open.side_effect = sagi.urllib.error.HTTPError(url, 410, 'gone', {}, None)
+   return real_post(url, payload, headers, timeout)
  if text == 'delay': time.sleep(2)
  return {'choices':[{'message':{'content':'Resposta simulada: '+text+' · '+payload['model']}}]}
 sagi.post = simulated_post
@@ -331,7 +337,7 @@ async function settingsFlow(browser,serverState,failures){
   assert.match(await page.locator('#provider').textContent(),/NVIDIA/);
   assert.equal(await keyField.isDisabled(),true);
   assert.equal(inferenceCount(),before,'selecionar não pode executar inferência');
-  await page.locator('#settingsModel').selectOption('nvidia/nemotron-3-nano-30b-a3b');
+  await page.locator('#settingsModel').selectOption('nvidia/nemotron-3.5-bolt-e4b');
   assert.equal(await page.locator('#trialConfirmed').isChecked(),false);
   await page.locator('#settingsModel').selectOption('custom');
   await page.locator('#settingsCustom').fill('nvidia/invalido:teste');
@@ -358,9 +364,17 @@ async function settingsFlow(browser,serverState,failures){
   if(width===390){
    const stale=await browser.newPage();await stale.goto(`http://127.0.0.1:${serverState.port}/`);
    await reopenPanel(page);
-   await page.locator('#settingsModel').selectOption('nvidia/nemotron-3-nano-30b-a3b');
+   await page.locator('#settingsModel').selectOption('nvidia/nemotron-3.5-bolt-e4b');
    await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
-   await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('nvidia/nemotron-3-nano-30b-a3b'));
+   await page.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('nvidia/nemotron-3.5-bolt-e4b'));
+   const prior=inferenceCount();await page.locator('#settingsTalk').click();
+   await page.locator('#question').fill('modelo retirado');await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.getElementById('caption').textContent.includes('HTTP 410'));
+   assert.match(await page.locator('#caption').textContent(),/bolt-e4b.*painel/);
+   assert.doesNotMatch(await page.locator('#caption').textContent(),/tente depois/);
+   await reopenPanel(page);
+   assert.equal(await page.locator('#settingsModel').inputValue(),'nvidia/nemotron-3.5-bolt-e4b');
+   assert.equal(inferenceCount(),prior+1);
    const n=inferenceCount();await postQuestion(stale,'pergunta de aba antiga');
    await stale.waitForFunction(()=>document.getElementById('caption').textContent.includes('outra aba'));
    assert.equal(inferenceCount(),n,'aba antiga não pode enviar pergunta ao modelo novo');

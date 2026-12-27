@@ -50,8 +50,7 @@ class SettingsHTTP(unittest.TestCase):
         self.assertIsNone(data['model'])
         self.assertEqual(data['nvidia'], {'key_configured': True, 'models': [
             {'id': sagi.NVIDIA_MODEL, 'name': 'Lightning'},
-            {'id': 'nvidia/nemotron-3-nano-30b-a3b', 'name': 'Nano 30B'},
-            {'id': 'nvidia/nvidia-nemotron-nano-9b-v2', 'name': 'Nano 9B'}]})
+            {'id': 'nvidia/nemotron-3.5-bolt-e4b', 'name': 'Bolt E4B'}]})
         self.assertNotIn('sensitive-private-key', json.dumps(data)+self.api.page.decode())
         page_status, page = self.request('GET', '/')
         self.assertEqual(page_status, 200)

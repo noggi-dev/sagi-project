@@ -63,7 +63,8 @@ class NvidiaProvider(unittest.TestCase):
                 sagi.Provider('nvidia', key=key)
 
     def test_upstream_errors_are_safe_and_do_not_fallback(self):
-        cases = ((401, 'chave'), (403, 'Acesso'), (429, 'Limite'), (503, 'HTTP 503'))
+        cases = ((401, 'chave'), (403, 'Acesso'), (410, r'HTTP 410.*lightning.*painel'),
+                 (429, 'Limite'), (503, 'HTTP 503'))
         for code, expected in cases:
             error = urllib.error.HTTPError(sagi.NVIDIA, code, 'private upstream body', {}, None)
             with self.subTest(code=code), patch.object(sagi.urllib.request, 'build_opener') as opener, \

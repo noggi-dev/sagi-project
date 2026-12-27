@@ -7,11 +7,10 @@ NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline`
 | Opção | Uso documentado | Observação para esta avaliação |
 | --- | --- | --- |
 | Nemotron 3.5 Lightning · `nvidia/nemotron-3.5-lightning-30b-a3b` | Cartão declara 30B total, 3B ativos, contexto até 1M e foco em fluxos agentivos; schema documenta tools. | Idiomas suportados listados não incluem português; português aparece na descrição do corpus, não como promessa de suporte. Escolha provisória para chamadas curtas, sem benchmark local. |
-| Nemotron 3 Nano 30B-A3B · `nvidia/nemotron-3-nano-30b-a3b` | Cartão declara 30B total, 3,5B ativos e contexto até 1M; benchmarks publicados incluem tarefas com tools. | Idiomas suportados listados não incluem português. Nenhuma evidência prova superioridade em PT-BR ou latência. |
-| Nemotron Nano 9B v2 · `nvidia/nvidia-nemotron-nano-9b-v2` | Cartão declara 9B e contexto 128K; docs mostram tool-calling no caminho vLLM. | Uma lista de propriedades menciona português, mas a lista de idiomas suportados não; isso não prova PT-BR. |
+| Nemotron 3.5 Bolt E4B · `nvidia/nemotron-3.5-bolt-e4b` | Modelo compacto de texto com exemplo oficial para `/v1/chat/completions`. | Alternativa para teste manual. A presença no catálogo não confirma acesso na conta, latência ou qualidade em português. |
 | Ollama local · `qwen3:1.7b` | Alternativa local já documentada; requer Ollama/modelo baixado. | Após download, pergunta não precisa sair para provedor remoto. |
 
-Fontes NVIDIA publicam opções e recursos diferentes por cartão/modelo. A licença dos pesos não é licença do endpoint hospedado. Não se infere desempenho, compatibilidade de ferramentas, latência nem suporte de idioma a partir do tamanho ou do catálogo. Fontes: [catálogo LLM](https://docs.api.nvidia.com/nim/reference/llm-apis), [Lightning](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-5-lightning-30b-a3b), [schema Lightning](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-5-lightning-30b-a3b-infer), [Nemotron 3 Nano 30B-A3B](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3-nano-30b-a3b), [Nano 9B v2](https://docs.api.nvidia.com/nim/reference/nvidia-nvidia-nemotron-nano-9b-v2), [Build.NVIDIA Lightning](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b).
+Na consulta à [lista pública de modelos](https://integrate.api.nvidia.com/v1/models), [Lightning](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b) e [Bolt E4B](https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b) constavam como disponíveis, com **Free Endpoint Available** nas páginas oficiais. A NVIDIA marcava **Free Endpoint Deprecated** para [Nano 30B](https://build.nvidia.com/nvidia/nemotron-3-nano-30b-a3b) e [Nano 9B v2](https://build.nvidia.com/nvidia/nvidia-nemotron-nano-9b-v2). Ambos saíram das sugestões. A licença dos pesos não é a licença do serviço hospedado.
 
 ## Trial e limites
 
@@ -47,6 +46,7 @@ Como alternativa para iniciar diretamente pela CLI, confirme previamente os term
 - Envia somente a pergunta atual junto à persona; sem histórico, memória de conversa, áudio, arquivos ou tools. Cada chamada não recebe turnos anteriores.
 - Contexto local limitado a 700 caracteres; resposta limitada a 320 tokens e chamada HTTP a 30 s. Interface cancela espera após 35 s.
 - Sem streaming. Timeout, erro de rede, 429 ou 5xx mostra erro sem troca de provedor.
+- Em **HTTP 410**, confira o ID mostrado no erro: o recurso solicitado deixou de estar disponível nesse serviço. Lightning e Nano 30B são modelos distintos. Consulte o catálogo antes de escolher outro modelo. Nas versões com lista antiga, use **Outro ID NVIDIA** e cole `nvidia/nemotron-3.5-bolt-e4b` se disponível sem cobrança na sua conta. A Sagi não troca o modelo nem repete a pergunta.
 - Em 401/403, confira chave, acesso e termos. Para corrigir uma chave, aplique **Offline**, substitua a chave no painel e confirme de novo as condições do modelo. A recuperação não reenvia automaticamente a pergunta anterior.
 - Cancelar na interface aborta a solicitação do navegador, mas não garante que upstream pare processamento ou cobrança.
 

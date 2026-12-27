@@ -55,6 +55,9 @@ def post(url, payload, headers, timeout=90):
         if url == NVIDIA:
             if exc.code in (401, 403):
                 raise Unavailable('Acesso NVIDIA recusado. Confira a chave e a conta trial.')
+            if exc.code == 410:
+                raise Unavailable(f"NVIDIA (HTTP 410): {payload['model']} indisponível neste serviço. "
+                                  'Escolha outro modelo no painel e confirme a gratuidade.')
             if exc.code == 429:
                 raise Unavailable('Limite NVIDIA atingido. Tente mais tarde; sem troca de provedor.')
             raise Unavailable(f'Provedor NVIDIA indisponível (HTTP {exc.code}).')
@@ -219,8 +222,7 @@ def read_metrics(started):
 
 
 NVIDIA_MODELS = ({'id': NVIDIA_MODEL, 'name': 'Lightning'},
-                 {'id': 'nvidia/nemotron-3-nano-30b-a3b', 'name': 'Nano 30B'},
-                 {'id': 'nvidia/nvidia-nemotron-nano-9b-v2', 'name': 'Nano 9B'})
+                 {'id': 'nvidia/nemotron-3.5-bolt-e4b', 'name': 'Bolt E4B'})
 
 
 def settings_data(provider, key):

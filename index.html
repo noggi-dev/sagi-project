@@ -552,7 +552,7 @@ async function ask(text){
   const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json','X-Sagi':'1','X-Sagi-Provider':activeBackend},body:JSON.stringify({text}),signal:controller.signal});
   const a=await r.json();
   if(request!==requestId)return;
-  if(!r.ok){if(r.status===409){notice((a.error||'O provedor mudou em outra aba.')+' Reabra o painel para consultar; pergunta não reenviada.',8000);if(lab)loadSettings()}else if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail+' A Sagi segue aqui; tente depois.',8000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
+  if(!r.ok){if(r.status===409){notice((a.error||'O provedor mudou em outra aba.')+' Reabra o painel para consultar; pergunta não reenviada.',8000);if(lab)loadSettings()}else if(r.status===503){setAvatarEvent('disconnected');const detail=typeof a.error==='string'?a.error.slice(0,220):'Provedor indisponível.';notice(detail,10000)}else if(r.status===403){notice('Sessão reiniciada. Reabra ou recarregue a página para recuperar; pergunta não reenviada.',10000)}else notice(a.error||'Não consegui responder.',8000);return}
   setAvatarEvent('response');
   reply(a.answer,Math.min(65000,Math.max(5000,a.answer.length*75)));
   caption.className='on long';caption.scrollTop=0;

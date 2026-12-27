@@ -30,6 +30,9 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Documentada evidência medida da Fase 3 em [arquitetura](docs/architecture.md#fase-3), com reboot automático confirmado e teste de recarga sem cabo relatado pelo usuário; autonomia e repouso ainda pendentes.
 - Documentada validação física posterior de prévia offline isolada na porta 8767, sem alterar instalação real, banco ou inicializador; limites e reversão registrados.
 
+### Fixed
+- O painel sugere Lightning e Bolt E4B em vez das opções Nano 30B e Nano 9B descontinuadas no serviço gratuito. O erro NVIDIA HTTP 410 identifica o modelo e orienta a escolha manual sem repetir a pergunta.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
