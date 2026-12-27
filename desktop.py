@@ -78,8 +78,17 @@ class Companion:
         stack.add(bar)
         self.chat = button(bar, 'Conversar', self.open_panel)
         self.status = Gtk.Label(label='Desconectado')
-        self.status.set_tooltip_text('Conexão com o tablet. Arraste a Sagi para mover.')
-        bar.pack_start(self.status, True, True, 6)
+        self.status.get_accessible().set_name('Conexão com o tablet')
+        bar.pack_start(self.status, True, True, 0)
+        accent = Gtk.CssProvider()
+        accent.load_from_data(b"""
+            label { background: #111027; border-radius: 9px; padding: 0 6px; color: #f5f3ff; font-size: 13px; font-weight: bold; }
+            button { color: #4afadf; border: 1px solid #4afadf; border-radius: 9px;
+                     background: #211557; padding: 6px 10px; min-height: 30px; font-weight: bold; }
+            button:hover { background: #472786; }
+        """)
+        for widget in (self.status, self.chat):
+            widget.get_style_context().add_provider(accent, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.panel = Gtk.Window(title='Sagi · Notebook', default_width=400, border_width=16)
         self.panel.connect('delete-event', self.close_panel)
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
