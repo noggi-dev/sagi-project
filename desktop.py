@@ -118,6 +118,8 @@ class Companion:
         self.box.add(self.info)
         self.interfaces = Gtk.ComboBoxText()
         self.box.add(self.interfaces)
+        self.announce = Gtk.CheckButton(label='Anunciar Sagi na rede privada por até 90 s')
+        self.box.add(self.announce)
         self.pairing = Gtk.Box(spacing=6)
         self.box.add(self.pairing)
         self.listen = button(self.pairing, 'Receber tablet', self.start_link)
@@ -156,7 +158,8 @@ class Companion:
         self.error = ''
         try:
             address = private_address(self.interfaces.get_active_text())
-            self.link.start(address)
+            self.link.start(address, announce=self.announce.get_active())
+            self.announce.set_active(False)
         except (ValueError, OSError, subprocess.SubprocessError):
             self.error = 'Não consegui iniciar. Confira o IPv4, o OpenSSL e a porta 8787.'
         self.refresh()
@@ -219,6 +222,7 @@ class Companion:
             note += '\nEscolha uma rede privada de confiança para receber o tablet.'
         self.info.set_text(note)
         self.interfaces.set_visible(not active)
+        self.announce.set_visible(not active)
         self.listen.set_visible(not active)
         self.accept.set_visible(comparing and not data['confirmed'])
         self.stop.set_visible(active)

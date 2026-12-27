@@ -124,6 +124,7 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 <div class="bar"><strong id="peerName">Notebook</strong><span class="tag" id="linkState">Não conectado</span></div>
 <p id="linkInfo" role="status">Conexão indisponível. Inicie o servidor local com suporte a notebook.</p>
 <div id="linkControls" hidden>
+<div id="nearby"><button id="findPeer" type="button">Procurar na rede local</button><div class="actions" id="candidates"></div></div>
 <form id="linkForm"><label for="peerAddress">IPv4 local</label><input id="peerAddress" inputmode="text" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Endereço do notebook" required><button class="primary" id="connect">Conectar</button></form>
 <div id="compare" hidden><p>Confira o mesmo código nas duas telas. Se for diferente, recuse.</p><code id="pairCode"></code></div>
 <div class="actions"><button class="primary" id="approve" hidden>Códigos iguais</button><button id="disconnect" hidden>Desconectar</button><button id="forget" hidden>Esquecer</button></div>
@@ -480,7 +481,8 @@ function showDevice(data){
  $('peerName').textContent=data.paired?data.name:comparing?'Notebook Linux · candidato':'Notebook';
  $('linkState').textContent=({connected:'Conectado',comparing:'Conferir código',searching:'Procurando',reconnecting:'Reconectando'})[state]||'Desconectado';
  $('linkInfo').textContent=data.confirmed?'Código confirmado aqui. Aguardando o notebook.':pairingMessages[state];
- $('linkForm').hidden=active;
+ $('linkForm').hidden=active;$('nearby').hidden=active;
+ if(active)$('candidates').textContent='';
  if(!$('peerAddress').value&&data.address)$('peerAddress').value=data.address;
  $('connect').textContent=data.paired?'Reconectar':'Conectar';
  $('compare').hidden=!comparing;$('pairCode').textContent=data.code;
@@ -502,13 +504,23 @@ async function device(action,fields={}){
  const options={headers:{'X-Sagi':'1','Content-Type':'application/json'},signal:controller.signal};
  if(action){options.method='POST';options.body=JSON.stringify({action,...fields})}
  if(action==='connect')$('linkInfo').textContent=pairingMessages.searching;
+ if(action==='discover'){$('candidates').textContent='';$('linkInfo').textContent='Procurando anúncios do notebook na rede local…'}
  try{
   const res=await fetch('/device',options);
   const data=await res.json();if(deviceController!==controller)return;
   if(res.status===403){$('linkInfo').textContent='Sessão encerrada. Recarregue a página.';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='';return}
+  if(!res.ok&&action==='discover'){$('linkInfo').textContent='Busca indisponível. Use o IPv4 privado mostrado no notebook.';return}
   if(!res.ok){$('linkInfo').textContent=action==='connect'?'Use o IPv4 privado exibido no notebook, sem porta.':(data.error||'Estado alterado. Confira a conexão.');return}
   if(action==='forget')$('peerAddress').value='';
   showDevice(data);
+  if(action==='discover'){
+   $('linkInfo').textContent=data.candidates.length?'Escolha um candidato, toque em Conectar e compare os códigos.':'Nenhum anúncio recebido. Ative o anúncio no notebook ou use o endereço manual.';
+   for(const address of data.candidates){
+    curious=now()+1500;
+    const choice=document.createElement('button');choice.textContent='Sagi · Notebook Linux · '+address;
+    choice.addEventListener('click',()=>{$('peerAddress').value=address;$('connect').focus()});$('candidates').appendChild(choice);
+   }
+  }
  }catch(error){if(deviceController===controller){$('linkInfo').textContent='Servidor local indisponível. Reabra o painel para consultar.';$('linkState').textContent='Indisponível';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='unavailable'}}
  finally{
   clearTimeout(timeout);
@@ -525,6 +537,7 @@ function sharePose(state,t){
   poseAt=t;sentPose=pose;device('pose',{pose});
  }
 }
+$('findPeer').addEventListener('click',()=>device('discover'));
 $('linkForm').addEventListener('submit',e=>{e.preventDefault();device('connect',{address:$('peerAddress').value.trim()})});
 $('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').textContent}));
 $('disconnect').addEventListener('click',()=>device('disconnect'));
@@ -696,12 +709,12 @@ window.addEventListener&&window.addEventListener('focus',()=>{if(lab&&!$('settin
 $('settings').addEventListener('pointerdown',event=>event.stopPropagation());
 $('settings').addEventListener('pointerup',event=>event.stopPropagation());
 $('settings').addEventListener('keydown',event=>event.stopPropagation());
-function scene(open){
+function scene(open,search=false){
  lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
- if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device();if(memoryEnabled)memoryAction()}else{stopMetrics();stopSettings()}
+ if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device(search&&['disconnected','rejected','unavailable',''].includes(deviceState)?'discover':undefined);if(memoryEnabled)memoryAction()}else{stopMetrics();stopSettings()}
  gazeExpiry=0;tx=0;ty=0;
  stopSpeech();reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100,false);
 }
@@ -886,7 +899,7 @@ function command(phrase,note=null,fromVoice=false){
  if(/^(fecha|fechar|sair|sai|volta|voltar|volte|retorna|retornar)( (do |o )?(home ?lab|painel|servidor))?$/.test(s))scene(false);
  else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
  else if(/^(conecta|conecte|conectar|parear|pareia)( (no|ao|o|com)( o)?)?( meu)? (notebook|computador)$/.test(s)){
-  scene(true);$('devices').scrollIntoView({block:'start'});curious=now()+1600;
+  scene(true,true);$('devices').scrollIntoView({block:'start'});curious=now()+1600;
   notice('Confira o endereço do notebook no painel.',3000);
  }
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}

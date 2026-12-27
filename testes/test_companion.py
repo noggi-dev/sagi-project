@@ -107,6 +107,20 @@ class Connection(unittest.TestCase):
         self.assertTrue(self.pad.snapshot()['paired'])
         self.assertFalse(impostor.snapshot()['paired'])
 
+    def test_discovery_only_suggests_private_sender(self):
+        from companion import candidate, BEACON
+        self.assertEqual(candidate(BEACON,'192.168.1.77'),'192.168.1.77')
+        for data,host in ((b'other','192.168.1.77'),(BEACON,'8.8.8.8'),(BEACON,'127.0.0.1')):
+            self.assertIsNone(candidate(data,host))
+        with patch('companion.discover',return_value=['192.168.1.77']):
+            result=self.pad.action({'action':'discover'})
+            self.assertFalse(result['paired'])
+            self.assertEqual(result['state'],'disconnected')
+            self.assertEqual(result['candidates'],['192.168.1.77'])
+        self.pair()
+        with self.assertRaises(ValueError):
+            self.pad.action({'action':'discover'})
+
     def test_missing_notebook(self):
         self.pc.stop()
         self.pad.start('127.0.0.1')

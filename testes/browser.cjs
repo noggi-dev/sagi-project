@@ -56,6 +56,9 @@ folder=Path(tempfile.mkdtemp(dir=Path(sys.argv[4]).parent))
 pc=Link(folder/'pc',desktop=True,port=0)
 pc.start('127.0.0.1')
 class LocalTablet(Link):
+ def action(self,body):
+  if body=={'action':'discover'}:return dict(self.snapshot(),candidates=['192.168.1.8'])
+  return super().action(body)
  def start(self, address):
   assert address=='192.168.1.8'
   super().start('127.0.0.1')
@@ -491,6 +494,9 @@ async function deviceFlow(browser,server,failures){
   await state('disconnected');
   assert.equal(await el('lab').getAttribute('aria-hidden'),'false');
   assert.equal(await el('peerName').textContent(),'Notebook');
+  await el('findPeer').click();await page.locator('#candidates button').click();
+  assert.equal(await el('peerAddress').inputValue(),'192.168.1.8');
+  assert.equal(await el('devices').getAttribute('data-state'),'disconnected');
   for(const [width,height] of [[800,1280],[1280,800],[844,390],[533,648],[320,568]]){
     await page.setViewportSize({width,height});
     await el('connect').scrollIntoViewIfNeeded();

@@ -15,6 +15,8 @@ import threading
 import time
 
 PORT = 8787
+GROUP = ('239.255.83.71',8788)
+BEACON = b'SAGI-DESKTOP/1'
 PAIR_SECONDS = 90
 POSES = ('idle', 'listening', 'thinking', 'responding', 'sleep', 'happy', 'surprised', 'curious')
 NETWORKS = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
@@ -25,6 +27,36 @@ def private_address(value):
     if isinstance(value, str) and any(ipaddress.IPv4Address(value) in network for network in NETWORKS):
         return value
     raise ValueError('Use o IPv4 da rede privada.')
+
+
+def candidate(data, address):
+    if data == BEACON:
+        try:
+            return private_address(address)
+        except ValueError:
+            return None
+
+
+def discover():
+    # O datagrama não estabelece identidade; só o IP de origem é aproveitado.
+    found = set()
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+        udp.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        udp.bind(GROUP)
+        udp.setsockopt(socket.IPPROTO_IP,socket.IP_ADD_MEMBERSHIP,
+                       socket.inet_aton(GROUP[0])+socket.inet_aton('0.0.0.0'))
+        deadline = time.monotonic()+2.6
+        for _ in range(64):
+            udp.settimeout(max(.01,deadline-time.monotonic()))
+            try:
+                data,(address,_) = udp.recvfrom(64)
+            except TimeoutError:
+                break
+            if candidate(data,address):
+                found.add(address)
+            if time.monotonic() >= deadline or len(found)>=6:
+                break
+    return sorted(found)
 
 
 class Trial:
@@ -127,6 +159,8 @@ class Link:
         self.changed = threading.Event()
         self.address = self.pair['address'] if self.pair else ''
         self.state = 'disconnected'
+        self.lookup = threading.Lock()
+        self.announce_until = 0
         self.reset_session()
 
     def reset_session(self):
@@ -159,7 +193,7 @@ class Link:
             os.unlink(f.name)
         self.pair = record
 
-    def start(self, address):
+    def start(self, address, announce=False):
         if address != '127.0.0.1':
             private_address(address)
         with self.lock:
@@ -175,12 +209,14 @@ class Link:
             self.changed.clear()
             self.reset_session()
             self.state = 'listening' if self.desktop else 'searching'
+            self.announce_until = time.monotonic()+PAIR_SECONDS if self.desktop and announce else 0
             self.worker = threading.Thread(target=self.run, args=(self.halt,), daemon=True)
             self.worker.start()
 
     def stop(self, forget=False):
         with self.lock:
             self.halt.set()
+            self.announce_until = 0
             self.changed.set()
             if self.listener:
                 self.listener.close()
@@ -232,6 +268,14 @@ class Link:
 
     def action(self, body):
         action = body.get('action')
+        if body == {'action':'discover'}:
+            if self.desktop or self.state not in ('disconnected','unavailable','rejected') or not self.lookup.acquire(False):
+                raise ValueError()
+            try:
+                found = discover()
+                return dict(self.snapshot(),candidates=found)
+            finally:
+                self.lookup.release()
         if action == 'connect' and set(body) == {'action','address'}:
             self.start(private_address(body['address']))
         elif action == 'confirm' and set(body) == {'action','code'}:
@@ -247,10 +291,23 @@ class Link:
             raise ValueError()
         return self.snapshot()
 
+    def advertise(self):
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+            udp.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_TTL,1)
+            udp.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_IF,socket.inet_aton(self.address))
+            udp.sendto(BEACON,GROUP)
+
     def run(self, halt):
+        next_beacon = 0
         while not halt.is_set():
             try:
                 if self.desktop:
+                    if next_beacon <= time.monotonic() < self.announce_until:
+                        try:
+                            self.advertise()
+                        except OSError:
+                            self.announce_until = 0
+                        next_beacon = time.monotonic()+1
                     try:
                         raw, (host, _) = self.listener.accept()
                     except TimeoutError:
@@ -272,6 +329,7 @@ class Link:
                         with self.lock:
                             if halt.is_set():
                                 return
+                            self.announce_until = 0
                             self.state = 'connected'
                             self.code = ''
                             self.approved = False
