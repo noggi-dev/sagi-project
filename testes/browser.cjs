@@ -24,7 +24,8 @@ sys.path.insert(0, sys.argv[1])
 import sagi
 from sagi import server, Unavailable
 os.environ['GROQ_API_KEY']='synthetic-groq-browser'
-os.environ.pop('GEMINI_API_KEY',None)
+if sys.argv[8]=='gemini': os.environ['GEMINI_API_KEY']='synthetic-gemini-browser'
+else: os.environ.pop('GEMINI_API_KEY',None)
 class Fake:
  label = 'SIMULADO - fixture local'
  mode = 'offline'
@@ -66,14 +67,29 @@ class LocalTablet(Link):
  def snapshot(self):
   return {**super().snapshot(),'address':'192.168.1.8'}
 pad=LocalTablet(folder/'pad',port=pc.port)
+def controls():
+ return json.loads(Path(sys.argv[6]).read_text())
+def synthetic_launch(tool,query):
+ choice=controls()
+ with Path(sys.argv[7]).open('a') as log:
+  log.write(json.dumps({'tool':tool,'request_id':pc.snapshot()['request_id'],
+   'query_matches':query==choice.get('query',''),'network_thread':threading.current_thread() is pc.worker})+'\n')
+ if choice.get('launch')=='exception':raise RuntimeError('Falha sintética')
+ return choice.get('launch')=='success'
+pc.launch=synthetic_launch
 def desktop_user():
  while True:
   state=pc.snapshot()
   try:
    if state['code'] and not state['confirmed']: pc.approve(state['code'])
-   if state['demo']=='pending': pc.decide('deny')
+   choice=controls()
+   decision=choice.get('decision','deny')
+   if state['state']=='disconnected' and choice.get('restart'):pc.start('127.0.0.1')
+   if state['demo']=='pending':
+    if decision=='disconnect':pc.stop()
+    elif decision!='hold':pc.decide(decision,request_id=state['request_id'])
   except ValueError: pass
-  time.sleep(.1)
+  time.sleep(.05)
 threading.Thread(target=desktop_user,daemon=True).start()
 s = server(Fake(), port=int(sys.argv[2]), estado_local=sys.argv[3], link=pad)
 print(s.server_port, flush=True)
@@ -81,17 +97,21 @@ s.serve_forever()
 `;
 const inferenceLog=path.join(temporary, 'inference.log');
 const inferenceCount=()=>fs.existsSync(inferenceLog)?fs.readFileSync(inferenceLog,'utf8').trim().split('\n').filter(Boolean).length:0;
-function startServer(port = 0, keyAvailable = true) {
-  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), statePath, inferenceLog, keyAvailable?'key':'no-key'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let fixtureSerial=0;
+function startServer(port = 0, keyAvailable = true, geminiAvailable = false) {
+  const name=path.join(temporary,'desktop-'+(++fixtureSerial));
+  const controlFile=name+'.json',launchLog=name+'.launch.log',serviceLog=name+'.service.log';
+  fs.writeFileSync(controlFile,JSON.stringify({decision:'deny',launch:'success'}),{mode:0o600});
+  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), statePath, inferenceLog, keyAvailable?'key':'no-key',controlFile,launchLog,geminiAvailable?'gemini':'no-gemini'], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let out = '', err = '';
     const timer = setTimeout(() => reject(new Error(`fixture startup timeout: ${err}`)), 10000);
     child.stdout.on('data', data => {
       out += data;
       const match = out.match(/^(\d+)\s*$/m);
-      if (match) { clearTimeout(timer); resolve({ child, port: Number(match[1]) }); }
+      if (match) { clearTimeout(timer); resolve({ child, port: Number(match[1]), controlFile, launchLog, serviceLog }); }
     });
-    child.stderr.on('data', data => { err += data; });
+    child.stderr.on('data', data => { err += data; fs.appendFileSync(serviceLog,data,{mode:0o600}); });
     child.once('exit', code => { clearTimeout(timer); reject(new Error(`fixture exited ${code}: ${out} ${err}`)); });
   });
 }
@@ -122,8 +142,10 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const failures = [];
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
-    if(process.argv.includes('--actions-only')){await actionsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
+    if(process.argv.includes('--actions-only')){await actionsFlow(browser,serverState,failures);await notebookFlow(browser,failures);assert.deepEqual(failures,[]);return}
+	if(process.argv.includes('--notebook-only')){await notebookFlow(browser,failures);assert.deepEqual(failures,[]);return}
     await actionsFlow(browser,serverState,failures);
+    await notebookFlow(browser,failures);
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     if(process.argv.includes('--memory-only')){await memoryFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     const voiceServer=await startServer();
@@ -746,6 +768,12 @@ async function actionsFlow(browser,server,failures){
   };
   try{
    await page.goto(origin+'/');
+   for(const text of ['crianças aprendem como?', 'ligue os pontos entre estas ideias', 'ligações entre ciência e arte']){
+    assert.equal(await page.evaluate(value=>routeAction(value),text),null,text+' continua conversa');
+   }
+   for(const text of ['aqui abra o navegador no notebook','no notebook pesquise café neste aparelho']){
+    const action=await page.evaluate(value=>routeAction(value),text);assert.match(action?.error||'',/destino|esclare|escolha/i,text);
+   }
    const initial=await memory({action:'search',query:''});initialNotes=initial.items;initialLogging=initial.logging;
    await memory({action:'logging',enabled:false});
    await submit('Sagi, pesquise este assunto!');
@@ -764,8 +792,8 @@ async function actionsFlow(browser,server,failures){
    await open('Sagi, abra https://example.invalid/caminho?x=ação&y=1 neste aparelho',new URL('https://example.invalid/caminho?x=ação&y=1').href);
    const beforeDialogs=dialogs.length,beforeExternal=external.length,beforePages=context.pages().length;
    for(const text of ['pesquise','Sagi, pesquise!','pesquise:','pesquise este  assunto','pesquise este assunto','Sagi, pesquise este assunto aqui.',
-    'abra o navegador no tablet','no notebook, abra o navegador','pesquise café no meu notebook',
-    'abra https://example.invalid no notebook','abra o navegador no notebook, por favor','abra javascript:alert(1)','abra http://example.invalid',
+    'abra o navegador no tablet',
+    'abra https://example.invalid no notebook','abra javascript:alert(1)','abra http://example.invalid',
     'abra https://user:password@example.invalid','abra data:text/html,oi','abra file:///tmp/sintetico',
     'abra https://example.invalid/\\evil','abra https://example.invalid/%0aX',
     'javascript:alert(1)','explique http://example.invalid','explique https://user:password@example.invalid','envie uma mensagem','apague os arquivos','Sagi, desligue o notebook']){
@@ -818,6 +846,7 @@ async function actionsFlow(browser,server,failures){
    await page.goto(pathToFileURL(path.join(root,'index.html')).href);
    const beforeFileHistory=history.length;
    await open('Sagi, pesquise file Unicode café','https://duckduckgo.com/?q=file%20Unicode%20caf%C3%A9');
+   await submit('Abra minhas notas no notebook');assert.match(await caption(),/Notebook desconectado|suporte indisponível/);
    assert.equal(history.length,beforeFileHistory,'file não usa /memory');
    assert.equal(requests.filter(r=>['/chat','/tools'].includes(r.path)).length,0,'ações nunca chegam ao modelo ou notebook');
    assert(history.some(row=>row.outcome==='opened'));assert(history.some(row=>row.outcome==='denied'));
@@ -830,4 +859,125 @@ async function actionsFlow(browser,server,failures){
  }
  assert.equal(inferenceCount(),initialCalls,'ações locais não executam inferência');
  console.log('PASS: ações locais desktop/móvel, formulário, popup isolado sem referrer, voz revisada, file, recusa/bloqueio/offline, histórico sanitizado; rede externa interceptada.');
+}
+
+async function notebookFlow(browser,failures){
+ for(const mobile of [false,true]){
+  const server=await startServer(0,true,true),origin=`http://127.0.0.1:${server.port}`;
+  const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1366,height:900},isMobile:mobile,hasTouch:mobile});
+  const requests=[],external=[],dialogs=[];
+  let accept=true;
+  const controls=value=>{const file=server.controlFile+'.tmp';fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});fs.renameSync(file,server.controlFile)};
+  const launches=()=>fs.existsSync(server.launchLog)?fs.readFileSync(server.launchLog,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[];
+  await context.route('**/*',route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin!==origin){external.push(request.url());return route.abort()}
+   if(request.method()==='POST')requests.push({path:url.pathname,body:request.postDataJSON()});
+   return route.continue();
+  });
+  await context.addInitScript(()=>{window.SpeechRecognition=class{start(){window.notebookRecognition=this;this.onstart?.()}abort(){this.onend?.()}}});
+  const page=await context.newPage();page.setDefaultTimeout(9000);
+  page.on('pageerror',error=>failures.push('notebook '+error.message));
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await (accept?dialog.accept():dialog.dismiss())});
+  const el=id=>page.locator('#'+id),has=(id,text)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent.includes(text),[id,text]);
+  const state=value=>page.waitForFunction(value=>document.getElementById('devices').dataset.state===value,value);
+  const submit=async text=>{await el('sprite').focus();await page.keyboard.press('/');await el('question').fill(text);await el('question').press('Enter')};
+  const propose=async(text,tool,query)=>{
+   const count=launches().length;
+   await submit(text);await el('toolConsent').waitFor();
+   const body=requests.filter(row=>row.path==='/tools').at(-1).body;
+   assert.deepEqual(body,tool==='search'?{action:'propose',tool,query}:{action:'propose',tool});
+   assert.match(await el('toolResult').textContent(),/Destino:.*notebook/iu);
+   assert.match(await el('toolResult').textContent(),/autorize também no notebook/);
+   if(query)assert((await el('toolResult').textContent()).includes(query));
+   assert.equal(launches().length,count,'proposta não executa aplicativo');
+   assert.equal(await el('question').inputValue(),'');assert.equal(await page.evaluate(()=>lastTurn),'');
+  };
+  const result=async expected=>{await page.waitForFunction(value=>document.getElementById('demoState').dataset.state===value,expected);await has('toolResult',expected==='dispatched'?'Pedido encaminhado':expected==='denied'?'recusado no notebook':'Falha no notebook')};
+  try{
+   await page.goto(origin+'/');await submit('abrir painel');await state('disconnected');
+   await page.waitForFunction(()=>!settingsRequest);
+   await el('settingsMode').selectOption('groq');await el('settingsCustom').fill('fixture-notebook');await el('trialConfirmed').check();await el('settingsApply').click();await has('settingsActive','GroqCloud');
+   const initialCalls=inferenceCount();
+   for(const text of ['Sagi, abra o navegador no notebook','Pesquise termo desconectado no notebook','Abra o editor no notebook','Abra a calculadora no notebook','Abra minhas notas no notebook']){
+    await submit(text);await has('toolResult','desconectado');
+    assert.match(await el('toolResult').textContent(),/Não vou repetir/);assert.equal(await el('toolConsent').isVisible(),false);
+   }
+   assert.equal(launches().length,0);assert.equal(context.pages().length,1);
+   await el('peerAddress').fill('192.168.1.8');await el('connect').click();await state('comparing');
+   assert.match(await el('pairCode').textContent(),/^\d{3} \d{3} \d{3}$/);
+   await el('approve').click();await state('connected');
+   const localPopup=page.waitForEvent('popup');await submit('Abra o navegador');const tab=await localPopup;await tab.waitForURL('about:blank');await tab.close();await page.bringToFront();
+   assert.match(dialogs.at(-1),/este aparelho/);assert.equal(launches().length,0,'destino padrão continua local com notebook conectado');
+   dialogs.length=0;await submit('abrir painel');await page.waitForFunction(()=>!settingsRequest);
+   const logging=page.waitForResponse(response=>response.url()===origin+'/memory'&&response.request().postDataJSON()?.action==='logging');await el('recordLog').check();await logging;
+   await propose('Abra o editor de texto no notebook','editor');await el('denyTool').click();await has('toolResult','recusado');assert.equal(launches().length,0);
+   controls({decision:'deny',launch:'success'});
+   await propose('Abra a calculadora no notebook','calculator');await el('approveTool').click();await result('denied');assert.equal(launches().length,0);
+   const terms='ensaio reservado São Tomé 日本語 + C++';
+   for(const [text,tool,query] of [
+    ['No notebook, abra o navegador','browser'],['Abra o editor no notebook','editor'],
+    ['Abra a calculadora no meu notebook','calculator'],['Abra minhas notas no notebook','notes'],
+    ['Pesquise '+terms+' no notebook','search',terms],['Pesquise '+'é'.repeat(160)+' no notebook','search','é'.repeat(160)]
+   ]){
+    controls({decision:'allow',launch:'success',query:query||''});
+    const count=launches().length;await propose(text,tool,query);
+    if(tool==='notes'){
+     assert.match(await el('toolResult').textContent(),/Gnote/);assert.match(await el('toolResult').textContent(),/sem selecionar ou ler/);
+     assert.doesNotMatch(await el('toolResult').textContent(),/Editor de Texto/);
+    }
+    await el('approveTool').click();await result('dispatched');
+    assert.equal(launches().length,count+1);assert.equal(launches().at(-1).tool,tool);
+    assert.equal(launches().at(-1).query_matches,true);assert.equal(launches().at(-1).network_thread,false);
+    assert.match(await el('toolResult').textContent(),/Não confirmei/);assert.doesNotMatch(await el('toolResult').textContent(),/Abri|notas abertas|pesquisa concluída/);
+    assert.equal(context.pages().length,1,'notebook nunca abre aba local');
+   }
+   const count=launches().length;await page.waitForTimeout(1900);assert.equal(launches().length,count,'poll não repete ação');
+   for(const [tool,mode,text] of [['notes','failure','Abra minhas notas no notebook'],['editor','exception','Abra o editor no notebook']]){
+    controls({decision:'allow',launch:mode});await propose(text,tool);await el('approveTool').click();await result('failed');
+    assert.match(await el('toolResult').textContent(),/ausente|indisponível/);assert.match(await el('toolResult').textContent(),/nada será instalado/);
+   }
+   controls({decision:'hold',launch:'success'});await propose('Abra o navegador no notebook','browser');
+   await el('disconnect').click();await state('disconnected');await has('toolResult','Notebook desconectado');
+   assert.equal(await el('toolConsent').isVisible(),false);
+   const afterDisconnect=launches().length;
+   await el('connect').click();await state('connected');assert.equal(launches().length,afterDisconnect);
+   controls({decision:'disconnect',launch:'success'});await propose('Abra o navegador no notebook','browser');await el('approveTool').click();
+   await has('toolResult','Notebook desconectado');assert.equal(launches().length,afterDisconnect);
+   assert.match(await el('toolResult').textContent(),/Não vou repetir/);
+   await el('disconnect').click();await state('disconnected');
+   controls({decision:'allow',launch:'success',restart:true});await el('connect').click();await state('connected');
+   await el('sprite').focus();await page.keyboard.press('v');await page.keyboard.press('v');
+   const beforeVoice=requests.filter(row=>row.path==='/tools').length;
+   await page.evaluate(()=>window.notebookRecognition.onresult({results:[[{transcript:'Abra minhas notas no notebook'}]]}));
+   await el('sendVoice').waitFor();assert.equal(requests.filter(row=>row.path==='/tools').length,beforeVoice);
+   await el('question').fill('Abra a calculadora no notebook');await el('sendVoice').click();await el('toolConsent').waitFor();
+   assert.deepEqual(requests.filter(row=>row.path==='/tools').at(-1).body,{action:'propose',tool:'calculator'});
+   await el('approveTool').click();await result('dispatched');
+   await el('toolText').fill('Abra minhas notas no notebook');await el('suggestTool').click();await el('toolConsent').waitFor();await el('denyTool').click();await has('toolResult','recusado');
+   assert.equal(requests.filter(row=>row.path==='/tools'&&row.body.action==='suggest').length,0,'pedido de ação não vai ao classificador');
+   for(const text of ['Aqui abra o navegador no notebook','No notebook pesquise café neste aparelho','Pesquise no notebook','Abra https://example.invalid no notebook','Instale aplicativo no notebook','Pode ligar o notebook','Pesquise '+'a'.repeat(161)+' no notebook','Pesquise '+'😀'.repeat(81)+' no notebook']){
+    const count=requests.filter(row=>row.path==='/tools').length;await submit(text);assert.equal(requests.filter(row=>row.path==='/tools').length,count);
+   }
+   const rows=await page.evaluate(()=>localRequest('/memory',{action:'export'}));
+   assert(rows.items.some(row=>row.device==='notebook'),'histórico optativo recebe metadados do notebook');
+   assert.doesNotMatch(JSON.stringify(rows),/ensaio reservado|São Tomé|日本語|C\+\+/);
+   for(const file of [inferenceLog,server.launchLog,server.serviceLog])if(fs.existsSync(file))assert.doesNotMatch(fs.readFileSync(file,'utf8'),/ensaio reservado|São Tomé|日本語|C\+\+/);
+   assert.equal(inferenceCount(),initialCalls,'ações não inferem mesmo com provedor ativo');
+   assert.equal(requests.filter(row=>row.path==='/chat').length,0);assert.deepEqual(external,[]);assert.equal(dialogs.length,0,'consentimento notebook usa painel, sem confirmação duplicada');
+   assert.equal(new Set(launches().map(row=>row.request_id)).size,launches().length,'pedido executa no máximo uma vez');
+   await submit('abrir painel');await page.waitForFunction(()=>!settingsRequest);
+   await el('settingsMode').selectOption('gemini');assert.match(await el('profileInfo').textContent(),/revisão humana/);
+   await el('trialConfirmed').check();await el('settingsApply').click();await has('settingsActive','Gemini');
+   accept=false;await submit('crianças aprendem como?');assert.match(dialogs.at(-1),/revisão humana/);assert.match(dialogs.at(-1),/Não envie dados pessoais, sensíveis/);
+   assert.equal(inferenceCount(),initialCalls,'recusar aviso Gemini não infere');
+   accept=true;await submit('ligue os pontos entre estas ideias');await has('caption','Resposta simulada: ligue os pontos');assert.equal(inferenceCount(),initialCalls+1,'conversa não bloqueada por prefixo');
+   await submit('abrir painel');await page.waitForFunction(()=>!settingsRequest);await el('editTitle').click();await el('noteText').fill('nota sintética para revisão');await el('noteForm').locator('button.primary').click();
+   await page.getByText('nota sintética para revisão',{exact:true}).waitFor();
+   accept=false;await page.getByText('Usar uma vez',{exact:true}).last().click();assert.match(dialogs.at(-1),/revisão humana/);assert.match(dialogs.at(-1),/Não envie dados pessoais, sensíveis/);
+   assert.equal(await page.evaluate(()=>attachment),null,'recusa não anexa nota');
+   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+  }finally{await context.close();await stopServer(server.child)}
+ }
+ console.log('PASS: etapa 2 desktop/móvel com TLS real, aprovação por id e launch sintético; cinco ferramentas, Gnote sem leitura, recusa nas duas telas, falha/queda sem reenvio, voz revisada, busca sem termos nos logs, sem inferência e alerta Gemini.');
 }

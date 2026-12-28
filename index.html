@@ -134,10 +134,10 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 <div class="actions"><button class="primary" id="approve" hidden>Códigos iguais</button><button id="disconnect" hidden>Desconectar</button><button id="forget" hidden>Esquecer</button></div>
 </div>
 <details id="permissions"><summary>Permissões e teste</summary>
-<ul><li>Tela e arquivos: sem acesso</li><li>Mouse e teclado: sem acesso</li><li>Microfone do notebook: sem acesso</li></ul>
+<ul><li>Sem leitura de tela, documentos ou notas pessoais.</li><li>Notebook: abrir navegador, buscar no DuckDuckGo ou iniciar Editor de Texto, Calculadora e Gnote exige autorização única aqui e no notebook. A busca envia o termo aprovado ao notebook e ao DuckDuckGo.</li><li>Mouse, teclado e microfone do notebook: sem acesso. Abrir Gnote não seleciona nem lê notas.</li></ul>
 <p id="demoState">Rascunho de teste: sem autorização.</p><button id="demoRequest" hidden>Solicitar demonstração</button>
 <div id="toolPanel" hidden>
-<p>Ferramentas de teste · sem acesso a arquivos pessoais</p>
+<p>Destino e efeito aparecem antes da autorização. Compare o código nas duas telas ao parear. Não há permissão permanente nem reenvio automático. Resultados do notebook confirmam encaminhamento, não abertura ou carregamento.</p>
 <button id="sampleTool">Ver proposta de leitura local</button>
 <label for="toolText">Ou pedir uma sugestão ao modelo ativo</label><input id="toolText" autocomplete="off" maxlength="240" placeholder="Ex.: ler o exemplo local">
 <button id="suggestTool">Sugerir ação</button>
@@ -473,7 +473,7 @@ let deviceTimer,deviceController,deviceState='',sentPose='',poseAt=0,devicePendi
 const pairingMessages={
  disconnected:'No notebook, abra Conversar e escolha Receber tablet. Digite aqui o IPv4 mostrado lá.',
  searching:'Procurando no endereço informado…', comparing:'Pedido de pareamento · expira em 90 segundos.',
- connected:'Presença visual ativa. Nenhuma conversa é compartilhada.',
+ connected:'Presença visual ativa. Ações exigem aprovação única nas duas telas; só a busca envia o termo aprovado. Conversas e notas não são compartilhadas pelo vínculo.',
  reconnecting:'Conexão perdida. Tentando reconectar; os comandos locais continuam disponíveis.',
  rejected:'Conexão recusada, código expirado ou identidade diferente. Confira os dois aparelhos.',
  unavailable:'Notebook não encontrado. Confira o endereço, a rede Wi-Fi e se o aplicativo está aberto.'
@@ -504,7 +504,8 @@ function showDevice(data){
  const demo=({pending:'Pedido enviado. Aprove ou recuse no notebook.',running:'Demonstração ativa · pare no notebook.',stopped:'Interrompida localmente.',denied:'Pedido recusado.',expired:'Pedido expirado.',done:'Concluída. Permissão encerrada.'})[data.demo];
  if(data.demo==='done'&&$('demoState').dataset.state!=='done')joy=now()+1300;
  $('demoState').dataset.state=data.demo;
- $('demoState').textContent='Rascunho de teste: '+(demo||'sem autorização. O pedido envia apenas uma solicitação de texto fixo à janela da Sagi.');
+ $('demoState').textContent=notebookTools[data.tool]?notebookStatus(data.tool,data.demo):'Rascunho de teste: '+(demo||'sem autorização. O pedido envia apenas uma solicitação de texto fixo à janela da Sagi.');
+ updateNotebook(data);
  $('demoRequest').hidden=!connected||['pending','running'].includes(data.demo);
 }
 function pauseDevice(){clearTimeout(deviceTimer);if(deviceController)deviceController.abort();deviceController=null;devicePending=false}
@@ -520,7 +521,7 @@ async function device(action,fields={}){
  try{
   const res=await fetch('/device',options);
   const data=await res.json();if(deviceController!==controller)return;
-  if(res.status===403){$('linkInfo').textContent='Sessão encerrada. Recarregue a página.';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='';return}
+  if(res.status===403){$('linkInfo').textContent='Sessão encerrada. Recarregue a página.';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='';failNotebook('Sessão encerrada. Recarregue a página.');return}
   if(!res.ok&&action==='discover'){$('linkInfo').textContent='Busca indisponível. Use o IPv4 privado mostrado no notebook.';return}
   if(!res.ok){$('linkInfo').textContent=action==='connect'?'Use o IPv4 privado exibido no notebook, sem porta.':(data.error||'Estado alterado. Confira a conexão.');return}
   if(action==='forget')$('peerAddress').value='';
@@ -533,7 +534,7 @@ async function device(action,fields={}){
     choice.addEventListener('click',()=>{$('peerAddress').value=address;$('connect').focus()});$('candidates').appendChild(choice);
    }
   }
- }catch(error){if(deviceController===controller){$('linkInfo').textContent='Servidor local indisponível. Reabra o painel para consultar.';$('linkState').textContent='Indisponível';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='unavailable'}}
+ }catch(error){if(deviceController===controller){$('linkInfo').textContent='Servidor local indisponível. Reabra o painel para consultar.';$('linkState').textContent='Indisponível';$('linkControls').hidden=true;$('dockState').textContent='Conexão indisponível';deviceState='unavailable';failNotebook('Conexão com o notebook não confirmada: servidor local indisponível.')}}
  finally{
   clearTimeout(timeout);
   if(deviceController===controller){
@@ -555,36 +556,69 @@ $('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').t
 $('disconnect').addEventListener('click',()=>device('disconnect'));
 $('forget').addEventListener('click',()=>{if(window.confirm('Esquecer o notebook e exigir novo pareamento?'))device('forget')});
 $('demoRequest').addEventListener('click',()=>toolAction({action:'propose',tool:'draft'}));
-let activeTicket='',toolExpiry,toolWaiting=false;
+let activeTicket='',toolExpiry,toolWaiting=false,toolSerial=0,notebookRequest=null,deviceRequestId='';
+const notebookTools={browser:'navegador, página inicial https://duckduckgo.com/',search:'busca no DuckDuckGo',editor:'Editor de Texto (org.gnome.TextEditor.desktop)',calculator:'Calculadora (org.gnome.Calculator.desktop)',notes:'Gnote (org.gnome.Gnote.desktop), aplicativo de notas, sem selecionar ou ler documentos'};
+function notebookStatus(tool,state){
+ const target='Destino: notebook · '+notebookTools[tool]+'. ';
+ const result={pending:'Pedido enviado. Aguarde aprovação ou recusa no notebook; abertura não confirmada.',denied:'Pedido recusado no notebook. Sem autorização ativa.',expired:'Pedido expirado. Sem autorização ativa.',failed:'Falha no notebook: não foi possível encaminhar ao aplicativo. Ele pode estar ausente ou indisponível; nada será instalado.',dispatched:'Pedido encaminhado ao aplicativo pelo notebook. Não confirmei que abriu, carregou a página ou retornou resultados.',stopped:'Pedido interrompido. Sem autorização ativa.'};
+ return target+(result[state]||'Sem autorização ativa.')+' Não vou repetir automaticamente.';
+}
+function failNotebook(reason){
+ if(!notebookRequest)return;
+ const tool=notebookRequest.tool;notebookRequest=null;clearTool();
+ $('toolResult').textContent='Destino: notebook · '+notebookTools[tool]+'. '+reason+' Nenhuma ação executada neste aparelho. Execução no notebook não confirmada. Não vou repetir automaticamente.';
+}
+function updateNotebook(data){
+ deviceRequestId=data.request_id||'';
+ if(!notebookRequest)return;
+ if(data.state!=='connected'){failNotebook('Notebook desconectado; autorização encerrada.');return}
+ if(notebookRequest.phase!=='pending'||!data.request_id||data.request_id===notebookRequest.previousId)return;
+ if((notebookRequest.id&&notebookRequest.id!==data.request_id)||data.tool!==notebookRequest.tool){failNotebook('Pedido substituído no notebook.');return}
+ notebookRequest.id=data.request_id;
+ $('toolResult').textContent=notebookStatus(data.tool,data.demo);
+ if(['denied','expired','failed','dispatched','stopped'].includes(data.demo))notebookRequest=null;
+}
 function clearTool(){
- clearTimeout(toolExpiry);activeTicket='';$('toolConsent').hidden=true;
+ clearTimeout(toolExpiry);toolSerial++;activeTicket='';$('toolConsent').hidden=true;notebookRequest=null;
 }
 async function toolAction(body){
  if(toolWaiting||!settingsEnabled||!lab||document.hidden)return;
- clearTool();toolWaiting=true;
+ const pending=notebookRequest;
+ clearTool();const serial=toolSerial;toolWaiting=true;
+ if(body.action==='propose')notebookRequest=notebookTools[body.tool]?{tool:body.tool,phase:'proposing',previousId:deviceRequestId}:null;
+ else if(body.action==='allow'&&pending){notebookRequest=pending;notebookRequest.phase='sending'}
+ else if(body.action==='deny')notebookRequest=null;
+ $('approveTool').disabled=$('denyTool').disabled=true;
  $('toolResult').textContent='Consultando…';
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),body.action==='suggest'?95000:7000);
  try{
   const data=await localRequest('/tools',body,ctrl.signal);
-  if(!lab||document.hidden)return;
+  if(serial!==toolSerial)return;
+  if(!lab||document.hidden){notebookRequest=null;return}
   if(data.ticket){
    activeTicket=data.ticket;
-   $('toolResult').textContent='Proposta · '+data.device+' · '+data.scope+' Aprovação única em até 30 s.';
+   if(notebookRequest)notebookRequest.phase='proposed';
+   $('toolResult').textContent='Proposta · Destino: '+data.device+' · '+data.scope+(notebookRequest?' '+notebookTools[notebookRequest.tool]+'. Aprovar aqui só envia o pedido; autorize também no notebook.':'')+' Aprovação única em até 30 s.';
    $('toolConsent').hidden=false;
    toolExpiry=setTimeout(()=>{clearTool();$('toolResult').textContent='Pedido expirado. Nenhuma autorização ativa.'},30000);
   }else{
-   $('toolResult').textContent=data.result;
-   if(body.action==='allow'){joy=now()+950;device()}
+   $('toolResult').textContent=(pending?'Destino: notebook · '+notebookTools[pending.tool]+'. ':'')+data.result+(pending?' Não confirmei abertura. Não vou repetir automaticamente.':'');
+   if(body.action==='allow'){if(notebookRequest)notebookRequest.phase='pending';joy=now()+950;device()}
   }
   if(memoryEnabled)memoryAction();
- }catch(e){$('toolResult').textContent=e.message+' Confira antes de repetir.'}
- finally{clearTimeout(timeout);toolWaiting=false}
+ }catch(e){
+  if(serial!==toolSerial)return;
+  if(notebookRequest)failNotebook(e.name==='AbortError'?'Pedido sem confirmação; conexão indisponível ou tempo esgotado.':e.message);
+  else $('toolResult').textContent=e.message+' Não vou repetir automaticamente.';
+ }
+ finally{clearTimeout(timeout);toolWaiting=false;$('approveTool').disabled=$('denyTool').disabled=false}
 }
 $('sampleTool').addEventListener('click',()=>toolAction({action:'propose',tool:'sample'}));
 $('suggestTool').addEventListener('click',()=>{
  const text=$('toolText').value.trim();
+ if(routeAction(text)){$('toolText').value='';command(text);return}
  if(!catalog[activeMode]){$('toolResult').textContent='Aplique primeiro um modelo para sugestões ou use o exemplo offline.';return}
- if(text&&window.confirm('Enviar somente este pedido a '+activeBackend+' para sugerir uma ação? Pode consumir cota.'))toolAction({action:'suggest',text});
+ if(text&&window.confirm(privacyWarning()+'Enviar somente este pedido a '+activeBackend+' para sugerir uma ação? Pode consumir cota.'))toolAction({action:'suggest',text});
 });
 $('approveTool').addEventListener('click',()=>toolAction({action:'allow',ticket:activeTicket}));
 $('denyTool').addEventListener('click',()=>toolAction({action:'deny',ticket:activeTicket}));
@@ -597,6 +631,7 @@ function updateSettingsModel(){
  $('settingsCustom').required=custom;
 }
 let catalog={}, activeMode='offline', fallbackAllowed=false;
+function privacyWarning(mode=/^Gemini\b/i.test(activeBackend)?'gemini':activeMode){return mode==='gemini'?'Gemini gratuito: conteúdo enviado pode ser usado para melhorar produtos e passar por revisão humana. Não envie dados pessoais, sensíveis ou segredos.\n\n':''}
 function configureProviders(data){
  const profiles=data.profiles;
  catalog=profiles?.providers||{nvidia:{name:'NVIDIA',suggested:data.nvidia.models.map(m=>m.id),saved:[]}};
@@ -632,7 +667,7 @@ function renderModels(model){
  select.value=model&&selected?(ids.includes(model)?model:'custom'):ids[0]||'custom';
  $('settingsCustom').value=select.value==='custom'&&selected?model||'':'';
  $('settingsCustom').placeholder=mode==='openrouter'?'autor/modelo:free':mode==='nvidia'?'nvidia/ID':'ID exato do catálogo';
- $('profileInfo').textContent=selected?'Texto · '+profile.endpoint+' · '+(mode==='ollama'?'Servidor no aparelho. Sem chave.':(profile.configured?'Chave configurada.':'Chave ausente. Configure '+mode.toUpperCase()+'_API_KEY no servidor.')+' Cota da conta não verificada.'):'Escolha um provedor. OpenAI API bloqueada por custo. Codex exige terminal interativo.';
+ $('profileInfo').textContent=selected?'Texto · '+profile.endpoint+' · '+(mode==='ollama'?'Servidor no aparelho. Sem chave.':(profile.configured?'Chave configurada.':'Chave ausente. Configure '+mode.toUpperCase()+'_API_KEY no servidor.')+' Cota da conta não verificada.')+' '+privacyWarning(mode):'Escolha um provedor. OpenAI API bloqueada por custo. Codex exige terminal interativo.';
  for(const id of ['settingsModel','modelLabel','profileActions','confirmCost'])$(id).hidden=!selected;
  $('confirmCost').hidden=!selected||mode==='ollama';
  $('keyForm').hidden=!['offline','nvidia'].includes(mode);
@@ -641,7 +676,7 @@ function renderModels(model){
 async function editProfile(action){
  if(settingsBusy||settingsRequest||busy)return;
  const mode=$('settingsMode').value,model=currentModel();
- if(action==='test'&&!window.confirm('Enviar “Responda apenas: OK.” para '+activeBackend+'? Pode consumir cota. Nenhuma memória será enviada.'))return;
+ if(action==='test'&&!window.confirm(privacyWarning()+'Enviar “Responda apenas: OK.” para '+activeBackend+'? Pode consumir cota. Nenhuma memória será enviada.'))return;
  const body=action==='test'?{action}:action==='fallback'?{action,enabled:$('allowLocal').checked}:{action,mode,model};
  if(action==='remove'&&!window.confirm('Remover o perfil '+model+' desta sessão?'))return;
  const controller=new AbortController();settingsRequest=controller;settingsBusy=true;
@@ -856,7 +891,7 @@ function renderNote(row){
   if(row.kind==='tarefa'&&row.result==='pendente')add('Concluí',()=>memoryAction({action:'finish',...ref}));
   add('Usar uma vez',()=>{
    if(!catalog[activeMode]){$('memoryInfo').textContent='Aplique primeiro um modelo de conversa.';return}
-   if(!window.confirm('Incluir esta nota só na próxima pergunta para '+activeBackend+'?\n\n'+row.text))return;
+   if(!window.confirm(privacyWarning()+'Incluir esta nota só na próxima pergunta para '+activeBackend+'?\n\n'+row.text))return;
    scene(false);typeHere();attachment={ref,label:activeBackend};$('route').textContent+=' · 1 nota';
   });
  }
@@ -928,6 +963,7 @@ const serverLabel=$('server').textContent;
 async function ask(text,localRetry=false,note=null){
  if(note&&note.label!==activeBackend){notice('Modelo alterado. Selecione a nota de novo.');return}
  if(busy||settingsBusy){if(settingsBusy)setSettingsStatus('Aguarde a aplicação da escolha terminar.');return;}
+ if(!localRetry&&privacyWarning()&&!window.confirm(privacyWarning()+'Enviar esta pergunta'+(note?' e a nota anexada':'')+' para '+activeBackend+'?')){notice('Envio cancelado. Nada enviado ao modelo.',7000);return}
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  busy=true;const request=++requestId,controller=new AbortController();chatController=controller;
  const timeout=setTimeout(()=>controller.abort(),activeBackend.includes('NVIDIA')?35000:135000);
@@ -957,20 +993,23 @@ function pageAddress(raw){
 }
 function routeAction(phrase){
  let text=phrase.trim().replace(/^sagi\b[\s,;:!?.—-]*/iu,'').replace(/^(?:por favor[,;:]?\s+)/iu,'');
- let destination=/\bno (?:meu )?(?:notebook|computador)\b/iu.test(text)?'notebook':'local';
+ text=text.replace(/[,;:]?\s+por favor[.!?]*$/iu,'');
  const place='(?:no (?:meu )?(?:notebook|computador)|no tablet|aqui|neste aparelho)';
+ const places=[...text.matchAll(new RegExp('\\b'+place+'\\b','giu'))].map(m=>/notebook|computador/iu.test(m[0])?'notebook':/tablet/iu.test(m[0])?'tablet':'local');
+ const conflict=new Set(places).size>1;
+ const destination=places[0]||'local';
  const prefix=text.match(new RegExp('^('+place+')[,;:]?\\s+','iu'));
  const suffix=text.match(new RegExp('\\s+('+place+')[.!?]*$','iu'));
- if(prefix||suffix){
-  const places=[prefix?.[1],suffix?.[1]].filter(Boolean).map(actionText);
-  destination=destination==='notebook'||places.some(p=>/notebook|computador/.test(p))?'notebook':places.includes('no tablet')?'tablet':'local';
-  if(suffix)text=text.slice(0,suffix.index).trim();
-  if(prefix)text=text.slice(prefix[0].length).trim();
- }
+ if(suffix)text=text.slice(0,suffix.index).trim();
+ if(prefix)text=text.slice(prefix[0].length).trim();
  const plain=actionText(text).replace(/[.!?]+$/,'').trim();
+ const intent=plain.replace(/^(?:(?:eu )?quero (?:que (?:voce|a sagi) )?|(?:voce )?pode(?:ria)?\s+)/u,'');
  let action=null;
  const search=text.match(/^(?:pesquise|pesquisa|pesquisar|busque|buscar)(?:\s+|[:,]\s*|(?=[.!?]*$))([\s\S]*)$/iu);
  if(/^(?:abra|abre|abrir)(?: o)? navegador$/.test(plain))action={tool:'browser',url:'about:blank'};
+ else if(/^(?:abra|abre|abrir)(?: o)? (?:editor|editor de texto|aplicativo de texto)$/.test(plain))action={tool:'editor'};
+ else if(/^(?:abra|abre|abrir)(?: a)? calculadora$/.test(plain))action={tool:'calculator'};
+ else if(/^(?:abra|abre|abrir)(?: (?:as|minhas|as minhas|o|meu))? (?:notas|gnote|aplicativo de notas)$/.test(plain))action={tool:'notes'};
  else if(search){
   const query=search[1];
   const topic=actionText(query).replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ');
@@ -982,6 +1021,7 @@ function routeAction(phrase){
  }
  if(action){
   action.destination=destination;
+  if(conflict)action.error='Destinos conflitantes. Qual destino: este aparelho, tablet ou notebook? Esclareça antes de executar.';
   if(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(text))action.error='Pedido contém caracteres de controle ou invisíveis. Nada executado.';
   if(action.tool==='page'){
    try{
@@ -993,7 +1033,9 @@ function routeAction(phrase){
  const addresses=text.match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|javascript:|data:|file:|vbscript:|blob:|about:|intent:)\S*/giu)||[];
  for(const address of addresses){try{pageAddress(address)}catch(e){return {error:'URL perigosa ou inválida recusada. Nada enviado ao modelo.'}}}
  if(/\b(?:javascript|data|file|vbscript|blob):/iu.test(text)||
-    /^(?:(?:eu )?quero (?:que (?:voce|a sagi) )?|(?:voce )?pode(?:ria)?\s+)?(?:abr[aei]|acesse|acessar|pesquis|busc|envi|mand|apag|exclu|delet|remov|instal|execut|rodar|rode|deslig|reinici|format|compr|pagu|pagar|transfir|transfer|publi|compartilh|salv|baix|edit|cri[ae]|alter|mova|mover|copi|fech|conect|control|autoriz|permit|agend|ligue|ligar|inici|atualiz|ative|ativar|desative|desativar)/u.test(plain)){
+    /^(?:abra|abre|abrir|acesse|acessar|pesquise|pesquisa|pesquisar|busque|busca|buscar|envie|enviar|mande|mandar|apague|apagar|exclua|excluir|delete|deletar|remova|remover|instale|instalar|execute|executar|rodar|rode|reinicie|reiniciar|formate|formatar|compre|comprar|pague|pagar|transfira|transferir|publique|publicar|compartilhe|compartilhar|baixe|baixar|mova|mover|copie|copiar|feche|fechar|conecte|conectar|controle|controlar|autorize|autorizar|permita|permitir|agende|agendar)\b/u.test(intent)||
+    /^(?:ligue|ligar|desligue|desligar|inicie|iniciar|atualize|atualizar|ative|ativar|desative|desativar|crie|criar|edite|editar|altere|alterar|salve|salvar)\s+(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas)\s+)*(?:notebook|computador|tablet|aparelho|navegador|aplicativo|app|editor|calculadora|gnote|arquivo|pasta|documento|nota|notas|programa|sistema|mensagem|conta|alarme|lembrete)\b/u.test(intent)){
+  if(conflict)return {error:'Destinos conflitantes. Qual destino: este aparelho, tablet ou notebook? Esclareça antes de executar.'};
   return {error:'Ação indisponível nesta entrega. Nada enviado ao modelo. Tente “abrir painel” para os comandos existentes.'};
  }
  return null;
@@ -1009,7 +1051,17 @@ async function recordBrowserAction(tool,outcome){
 }
 function runBrowserAction(action){
  if(action.error){notice(action.error,7000);return}
- if(action.destination==='notebook'){notice('Ação no notebook indisponível até a etapa 2. Nada executado neste aparelho.',7000);return}
+ if(action.destination==='notebook'){
+  if(!notebookTools[action.tool]){notice('Ação indisponível no notebook. Nada executado neste aparelho ou enviado ao modelo.',8000);return}
+  if(action.tool==='search'&&!action.url){notice('Qual assunto você quer pesquisar no notebook? Digite o termo; não vou inferir pela conversa.',8000);return}
+  if(action.tool==='search'&&([...action.query].length>160||new TextEncoder().encode(action.query).length>320||action.query!==action.query.trim())){notice('Termo para o notebook inválido: use de 1 a 160 caracteres e até 320 bytes UTF-8, sem espaços nas bordas.',8000);return}
+  lastTurn='';attachment=null;$('useLast').hidden=true;
+  if(!devicesEnabled||!settingsEnabled){notice('Notebook desconectado ou suporte indisponível. Nada executado neste aparelho ou enviado ao modelo. Não vou repetir automaticamente.',9000);return}
+  if(toolWaiting){notice('Aguarde o pedido atual. Nenhum novo pedido enviado.',7000);return}
+  scene(true);$('permissions').open=true;$('toolPanel').scrollIntoView({block:'nearest'});
+  toolAction(action.tool==='search'?{action:'propose',tool:action.tool,query:action.query}:{action:'propose',tool:action.tool});return;
+ }
+ if(notebookTools[action.tool]&&!['browser','search'].includes(action.tool)){notice('Aplicativo disponível somente com destino explícito notebook. Nada executado ou enviado ao modelo.',8000);return}
  const tablet=/Android/i.test(navigator.userAgent||'')&&!/Mobile/i.test(navigator.userAgent||'');
  if(action.destination==='tablet'&&!tablet){notice('Não confirmei que este aparelho é o tablet. Nada executado; use “aqui” ou “neste aparelho” para o navegador local.',8000);return}
  if(!action.url){notice('Qual assunto você quer pesquisar? Digite o assunto; não vou inferir pela conversa.',7000);return}
