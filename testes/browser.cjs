@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -15,7 +15,6 @@ const browserPath = process.env.CHROMIUM_PATH || path.join(os.homedir(), '.cache
 assert(fs.existsSync(browserPath), `Chromium missing: ${browserPath}`);
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'sagi-browser-'));
 fs.chmodSync(temporary, 0o700);
-const statePath = path.join(temporary, '.local/share/sagi/estado.sqlite3');
 
 const fixture = String.raw`
 import sys, time, os, json
@@ -98,18 +97,19 @@ s.serve_forever()
 const inferenceLog=path.join(temporary, 'inference.log');
 const inferenceCount=()=>fs.existsSync(inferenceLog)?fs.readFileSync(inferenceLog,'utf8').trim().split('\n').filter(Boolean).length:0;
 let fixtureSerial=0;
-function startServer(port = 0, keyAvailable = true, geminiAvailable = false) {
+function startServer(port = 0, keyAvailable = true, geminiAvailable = false, localState = true, existingState) {
   const name=path.join(temporary,'desktop-'+(++fixtureSerial));
+  const statePath=existingState||path.join(name,'estado.sqlite3');
   const controlFile=name+'.json',launchLog=name+'.launch.log',serviceLog=name+'.service.log';
   fs.writeFileSync(controlFile,JSON.stringify({decision:'deny',launch:'success'}),{mode:0o600});
-  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), statePath, inferenceLog, keyAvailable?'key':'no-key',controlFile,launchLog,geminiAvailable?'gemini':'no-gemini'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('python3', ['-I', '-B', '-c', fixture, root, String(port), localState?statePath:'', inferenceLog, keyAvailable?'key':'no-key',controlFile,launchLog,geminiAvailable?'gemini':'no-gemini'], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let out = '', err = '';
     const timer = setTimeout(() => reject(new Error(`fixture startup timeout: ${err}`)), 10000);
     child.stdout.on('data', data => {
       out += data;
       const match = out.match(/^(\d+)\s*$/m);
-      if (match) { clearTimeout(timer); resolve({ child, port: Number(match[1]), controlFile, launchLog, serviceLog }); }
+      if (match) { clearTimeout(timer); resolve({ child, port: Number(match[1]), controlFile, launchLog, serviceLog, statePath }); }
     });
     child.stderr.on('data', data => { err += data; fs.appendFileSync(serviceLog,data,{mode:0o600}); });
     child.once('exit', code => { clearTimeout(timer); reject(new Error(`fixture exited ${code}: ${out} ${err}`)); });
@@ -142,6 +142,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const failures = [];
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
+    if(process.argv.includes('--local-only')){await localFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     if(process.argv.includes('--actions-only')){await actionsFlow(browser,serverState,failures);await notebookFlow(browser,failures);assert.deepEqual(failures,[]);return}
 	if(process.argv.includes('--notebook-only')){await notebookFlow(browser,failures);assert.deepEqual(failures,[]);return}
     await actionsFlow(browser,serverState,failures);
@@ -346,7 +347,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     await page.waitForFunction(() => document.querySelector('#caption').textContent.includes('Resposta simulada: old-session'));
     const oldPort = serverState.port;
     await stopServer(serverState.child);
-    serverState = await startServer(oldPort);
+    serverState = await startServer(oldPort,true,false,true,serverState.statePath);
     await postQuestion(page, 'stale-session');
     await page.waitForFunction(() => document.querySelector('#caption').textContent.includes('Sessão reiniciada'));
     assert.match(await page.locator('#caption').textContent(), /Reabra ou recarregue/);
@@ -361,6 +362,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     await filePage.close().catch(() => {});
     await settingsFlow(browser,serverState,failures);
     await memoryFlow(browser,serverState,failures);
+    const localServer=await startServer();
+    try{await localFlow(browser,localServer,failures)}finally{await stopServer(localServer.child)}
     assert.deepEqual(failures, [], 'pageerror events');
     console.log('PASS: routes, viewports, voice indicator, isolated clock sleep/wake, metrics, errors, cancellation, pointer swipes, reduced motion, session restart and file offline. Hidden visibility emulated; no tablet performance claim. Screenshots in /tmp.');
   } finally {
@@ -500,7 +503,7 @@ async function settingsFlow(browser,serverState,failures){
   await p.unroute('**/settings/key');
   await key.fill('synthetic-until-restart');await p.locator('#saveKey').click();
   await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('configurada'));
-  await stopServer(noKey.child);noKey=await startServer(noKey.port,false);
+  await stopServer(noKey.child);noKey=await startServer(noKey.port,false,false,true,noKey.statePath);
   await p.reload();await p.keyboard.press('h');
   await p.waitForFunction(()=>document.getElementById('settingsKey').textContent.includes('ausente'));
   assert.equal(await key.inputValue(),'');
@@ -779,7 +782,14 @@ async function actionsFlow(browser,server,failures){
    await submit('Sagi, pesquise este assunto!');
    await page.waitForFunction(()=>document.getElementById('caption').textContent.includes('Qual assunto'));
    assert.equal(dialogs.length,0);
-   await open('Sagi, abra o navegador aqui!','about:blank');
+    assert.equal(await page.locator('#question').inputValue(),'Pesquise ');
+    await submit('Pesquise este assunto.');
+    assert.equal(await page.locator('#entry').isVisible(),true);
+    assert.equal(await page.locator('#question').inputValue(),'Pesquise ');
+    await page.locator('#question').fill('Pesquise complemento sintético');
+    const clarification=page.waitForEvent('popup');await page.locator('#question').press('Enter');
+    const clarified=await clarification;await clarified.waitForURL('https://duckduckgo.com/?q=complemento%20sint%C3%A9tico');await clarified.close();await page.bringToFront();
+    await open('Sagi, abra o navegador aqui!','about:blank');
    assert.match(await caption(),/aba vazia/);
    await open('Abrir o navegador neste aparelho.','about:blank');
    await open('Sagi! Pesquise: ação, C++ e 日本語!','https://duckduckgo.com/?q=a%C3%A7%C3%A3o%2C%20C%2B%2B%20e%20%E6%97%A5%E6%9C%AC%E8%AA%9E!');
@@ -866,12 +876,13 @@ async function notebookFlow(browser,failures){
   const server=await startServer(0,true,true),origin=`http://127.0.0.1:${server.port}`;
   const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1366,height:900},isMobile:mobile,hasTouch:mobile});
   const requests=[],external=[],dialogs=[];
-  let accept=true;
+  let accept=true,stalePoll=false,staleSeen;
   const controls=value=>{const file=server.controlFile+'.tmp';fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});fs.renameSync(file,server.controlFile)};
   const launches=()=>fs.existsSync(server.launchLog)?fs.readFileSync(server.launchLog,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[];
-  await context.route('**/*',route=>{
+  await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin!==origin){external.push(request.url());return route.abort()}
+   if(url.pathname==='/device'&&request.method()==='GET'&&stalePoll){stalePoll=false;staleSeen();await sleep(350);return route.fulfill({contentType:'application/json',body:JSON.stringify({state:'disconnected',request_id:'pedido-antigo',tool:'editor',demo:'dispatched'})})}
    if(request.method()==='POST')requests.push({path:url.pathname,body:request.postDataJSON()});
    return route.continue();
   });
@@ -911,7 +922,10 @@ async function notebookFlow(browser,failures){
    assert.match(dialogs.at(-1),/este aparelho/);assert.equal(launches().length,0,'destino padrão continua local com notebook conectado');
    dialogs.length=0;await submit('abrir painel');await page.waitForFunction(()=>!settingsRequest);
    const logging=page.waitForResponse(response=>response.url()===origin+'/memory'&&response.request().postDataJSON()?.action==='logging');await el('recordLog').check();await logging;
-   await propose('Abra o editor de texto no notebook','editor');await el('denyTool').click();await has('toolResult','recusado');assert.equal(launches().length,0);
+   const staleStarted=new Promise(resolve=>{staleSeen=resolve});stalePoll=true;
+   await page.evaluate(()=>{pauseDevice();device()});await staleStarted;
+   await propose('Abra o editor de texto no notebook','editor');await page.waitForTimeout(450);
+   assert.equal(await el('toolConsent').isVisible(),true,'poll anterior não revoga nova proposta');assert.equal(await el('devices').getAttribute('data-state'),'connected');await el('denyTool').click();await has('toolResult','recusado');assert.equal(launches().length,0);
    controls({decision:'deny',launch:'success'});
    await propose('Abra a calculadora no notebook','calculator');await el('approveTool').click();await result('denied');assert.equal(launches().length,0);
    const terms='ensaio reservado São Tomé 日本語 + C++';
@@ -926,7 +940,12 @@ async function notebookFlow(browser,failures){
      assert.match(await el('toolResult').textContent(),/Gnote/);assert.match(await el('toolResult').textContent(),/sem selecionar ou ler/);
      assert.doesNotMatch(await el('toolResult').textContent(),/Editor de Texto/);
     }
-    await el('approveTool').click();await result('dispatched');
+    const allowed=page.waitForResponse(response=>response.url()===origin+'/tools'&&response.request().postDataJSON()?.action==='allow');
+    await el('approveTool').click();const allowedBody=await (await allowed).json();await result('dispatched');
+    const observed=page.waitForResponse(response=>response.url()===origin+'/device'&&response.request().method()==='GET');
+    await page.evaluate(()=>{pauseDevice();device()});const reported=await (await observed).json();
+    assert.equal(reported.request_id,allowedBody.request_id,'poll pertence ao id exato do allow');
+    assert.equal(reported.demo,'dispatched');assert.equal(reported.tool,tool);
     assert.equal(launches().length,count+1);assert.equal(launches().at(-1).tool,tool);
     assert.equal(launches().at(-1).query_matches,true);assert.equal(launches().at(-1).network_thread,false);
     assert.match(await el('toolResult').textContent(),/Não confirmei/);assert.doesNotMatch(await el('toolResult').textContent(),/Abri|notas abertas|pesquisa concluída/);
@@ -980,4 +999,181 @@ async function notebookFlow(browser,failures){
   }finally{await context.close();await stopServer(server.child)}
  }
  console.log('PASS: etapa 2 desktop/móvel com TLS real, aprovação por id e launch sintético; cinco ferramentas, Gnote sem leitura, recusa nas duas telas, falha/queda sem reenvio, voz revisada, busca sem termos nos logs, sem inferência e alerta Gemini.');
+}
+
+
+async function localFlow(browser,server,failures){
+ const origin=`http://127.0.0.1:${server.port}`,initialCalls=inferenceCount();
+ const small=path.join(temporary,'pasta-sintetica'),large=path.join(temporary,'pasta-limite');
+ fs.mkdirSync(path.join(small,'subpasta'),{recursive:true});fs.mkdirSync(large,{recursive:true});
+ for(const name of ['reserva-privada.txt','<img onerror=alert(1)>.txt','outro.txt'])fs.writeFileSync(path.join(small,name),'CONTEUDO-NAO-LER');
+ fs.writeFileSync(path.join(small,'subpasta','reserva-privada.txt'),'CONTEUDO-NAO-LER');
+ for(let i=0;i<503;i++)fs.writeFileSync(path.join(large,`reserva-${String(i).padStart(3,'0')}.txt`),'CONTEUDO-NAO-LER');
+ const seed=count=>{
+  const result=spawnSync('python3',['-B','-c',String.raw`
+import sqlite3,sys
+from datetime import datetime,timedelta
+with sqlite3.connect(sys.argv[1]) as db:
+ db.execute('DELETE FROM notes')
+ now=datetime.now()
+ for i in range(int(sys.argv[2])):
+  db.execute("INSERT INTO notes(at,kind,source,device,text,result) VALUES(?,'decisão','você','local',?,'anotado')",(int((now-timedelta(days=1)).timestamp()),'ONTEM-SINTETICO-'+str(i)))
+ db.execute("INSERT INTO notes(at,kind,source,device,text,result) VALUES(?,'decisão','você','local','HOJE-NAO-MOSTRAR','anotado')",(int(now.timestamp()),))
+ db.execute("INSERT INTO notes(at,kind,source,device,text,result) VALUES(?,'decisão','você','local','ANTIGO-NAO-MOSTRAR','anotado')",(int((now-timedelta(days=2)).timestamp()),))
+`,path.join(path.dirname(server.statePath),'memoria.sqlite3'),String(count)],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+ };
+ for(const mobile of [false,true]){
+  const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1366,height:900},isMobile:mobile,hasTouch:mobile});
+  const requests=[],dialogs=[],external=[];let accept=true,memoryError=false,delayYesterday=false,delaySearch=false;
+  await context.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin!==origin&&url.protocol!=='file:'){external.push(request.url());return route.abort()}
+   if(request.method()==='POST'){
+    const body=request.postDataJSON();requests.push({path:url.pathname,body});
+    if(url.pathname==='/memory'&&body.action==='search'&&delaySearch)await sleep(350);
+    if(url.pathname==='/memory'&&body.action==='yesterday'){
+     if(delayYesterday)await sleep(250);
+     if(memoryError)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Falha sintética de memória'})});
+    }
+   }
+   return route.continue();
+  });
+  await context.addInitScript(()=>{
+   window.SpeechRecognition=class{start(){window.localRecognition=this;this.onstart?.()}abort(){this.onend?.()}};
+   for(const method of ['text','arrayBuffer','stream','slice'])File.prototype[method]=()=>{throw new Error('Conteúdo não pode ser lido')};
+   window.FileReader=class{constructor(){throw new Error('Conteúdo não pode ser lido')}};
+   const name=Object.getOwnPropertyDescriptor(File.prototype,'name'),seen=new WeakSet();
+   window.examinedNames=0;
+   Object.defineProperty(File.prototype,'name',{get(){if(!seen.has(this)){seen.add(this);window.examinedNames++}return name.get.call(this)}});
+  });
+  const page=await context.newPage();page.setDefaultTimeout(6000);page.on('pageerror',error=>failures.push(error.message));
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await(accept?dialog.accept():dialog.dismiss())});
+  const el=id=>page.locator('#'+id),has=(id,text)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent.includes(text),[id,text]);
+  const submit=async text=>{await el('sprite').focus();await page.keyboard.press('/');await el('question').fill(text);await el('question').press('Enter')};
+  const choose=async(text,directory)=>{
+   const count=dialogs.length;await page.evaluate(()=>window.examinedNames=0);
+   const pending=page.waitForEvent('filechooser');if(text)await submit(text);else await el('findFile').locator('button').click();const chooser=await pending;
+   assert.equal(await chooser.element().getAttribute('webkitdirectory'),'');
+   await chooser.setFiles(directory);await has('fileInfo','examinad');
+   assert.equal(dialogs.length,count+1,'uma confirmação por escolha de pasta');
+   assert.equal(await chooser.element().evaluate(input=>input.files.length),0,'limpa FileList');
+   assert(await page.evaluate(()=>window.examinedNames<=500),'examina no máximo 500 nomes');
+   assert.equal(await page.locator('input[type=file]').count(),0,'limpa input e FileList após busca');
+   assert.equal(await el('fileQuery').inputValue(),'');
+  };
+  try{
+   await page.goto(origin+'/');memoryError=true;await submit('O que fizemos ontem?');await has('memoryInfo','Não consegui consultar');
+   assert(await el('memoryFilter').isVisible());assert(await el('normalMemory').isVisible());
+   memoryError=false;await el('normalMemory').click();await el('notes').waitFor();
+   await page.waitForFunction(()=>!notesBusy&&!settingsRequest);
+   await page.evaluate(()=>localRequest('/memory',{action:'logging',enabled:true}));
+   seed(0);
+   await page.evaluate(()=>{
+    const previous=notebookRequest;notebookRequest={id:'pedido-exato',tool:'editor',phase:'sending'};
+    $('toolResult').textContent='Aguardando pedido exato';
+    updateNotebook({state:'connected',request_id:'pedido-antigo',tool:'editor',demo:'dispatched'});
+    if($('toolResult').textContent!=='Aguardando pedido exato')throw new Error('Poll anterior alterou envio');
+    notebookRequest.phase='pending';
+    for(const id of ['pedido-antigo','outro-pedido'])updateNotebook({state:'connected',request_id:id,tool:'editor',demo:'dispatched'});
+    if($('toolResult').textContent!=='Aguardando pedido exato'||notebookRequest.id!=='pedido-exato')throw new Error('Resultado de outro pedido atribuído');
+    updateNotebook({state:'connected',request_id:'pedido-exato',tool:'editor',demo:'dispatched'});
+    if(notebookRequest!==null||!$('toolResult').textContent.includes('Pedido encaminhado'))throw new Error('Resultado exato ignorado');
+    if(Object.values(notebookTools).some(label=>label.includes('.desktop')))throw new Error('ID técnico no rótulo diário');
+    for(const phase of ['proposing','proposed','sending','pending']){
+     notebookRequest={id:'pedido-exato',tool:'editor',phase};activeTicket='ticket-sintetico';$('toolConsent').hidden=false;
+     updateNotebook({state:'disconnected',request_id:'pedido-antigo',tool:'editor',demo:'dispatched'});
+     if(notebookRequest!==null||activeTicket||!$('toolConsent').hidden||!$('toolResult').textContent.includes('Notebook desconectado'))throw new Error('Desconexão preservou aprovação em '+phase);
+    }
+    notebookRequest=previous;
+   });
+   const destination=await page.evaluate(()=>routeAction('pesquise como escrever no notebook usando Linux'));
+   assert.equal(destination.destination,'local');assert.equal(destination.query,'como escrever no notebook usando Linux');
+   for(const text of ['Aqui abra o navegador no notebook','No notebook pesquise café neste aparelho'])assert.match((await page.evaluate(text=>routeAction(text),text)).error,/conflitantes/);
+   await page.evaluate(()=>{window.seenNotes=[];new MutationObserver(()=>window.seenNotes.push(document.getElementById('noteList').textContent)).observe(document.getElementById('noteList'),{childList:true,subtree:true})});
+   requests.length=0;await submit('O que fizemos ontem?');await has('memoryInfo','Nenhum registro de ontem');
+   assert.equal(await el('lab').getAttribute('aria-hidden'),'false');assert.match(await el('memoryFilter').textContent(),/ontem/i);
+   assert.equal(await el('noteList').locator('article').count(),0);
+   assert.deepEqual(requests.filter(row=>row.path==='/memory').map(row=>row.body),[{action:'yesterday'}]);
+   seed(35);delaySearch=true;
+   const oldSearch=page.waitForRequest(request=>request.url()===origin+'/memory'&&request.postDataJSON()?.action==='search');
+   await page.evaluate(()=>{memoryAction({action:'search',query:''})});await oldSearch;
+   delayYesterday=true;await submit('voltar');requests.length=0;
+   await submit('O que fizemos ontem?');assert.equal(await el('noteList').locator('article').count(),0);
+   await has('noteList','ONTEM-SINTETICO');assert.equal(await el('noteList').locator('article').count(),30);delayYesterday=false;delaySearch=false;await page.waitForTimeout(400);
+   assert.deepEqual(requests.filter(row=>row.path==='/memory').map(row=>row.body),[{action:'yesterday'}]);
+   assert.doesNotMatch((await page.evaluate(()=>window.seenNotes)).join(' '),/HOJE-NAO-MOSTRAR|ANTIGO-NAO-MOSTRAR/);
+   memoryError=true;await submit('O que fizemos ontem?');await has('memoryInfo','Não consegui consultar');
+   assert.equal(await el('noteList').locator('article').count(),0);memoryError=false;
+   await el('normalMemory').click();await has('noteList','HOJE-NAO-MOSTRAR');assert.match(await el('memoryFilter').textContent(),/Busca normal/);
+   await el('searchNotes').fill('ANTIGO-NAO-MOSTRAR');await el('searchNotes').press('Enter');await has('noteList','ANTIGO-NAO-MOSTRAR');
+   assert.equal(await el('noteList').locator('article').count(),1);
+   const before=dialogs.length;await submit('Encontre aquele arquivo.');await has('fileInfo','parte do nome');assert.equal(dialogs.length,before);
+   await el('fileQuery').fill('reserva');await choose(null,small);assert.equal(await el('fileResults').locator('li').count(),2);
+   assert.match(dialogs.at(-1),/subpastas/);assert.match(dialogs.at(-1),/pastas pequenas/);assert.match(dialogs.at(-1),/sem enviar|não serão enviados/i);
+   assert.match(await el('fileInfo').textContent(),/apenas local/i);assert.match(await el('fileInfo').textContent(),/4 entradas/);
+   assert.deepEqual((await el('fileResults').locator('li').allTextContents()).sort(),['pasta-sintetica/reserva-privada.txt','pasta-sintetica/subpasta/reserva-privada.txt']);
+   await choose('procure arquivo <img',small);assert.equal(await el('fileResults').locator('img').count(),0);assert.match(await el('fileResults').textContent(),/<img onerror=alert\(1\)>/);
+   const visibility=async hidden=>page.evaluate(hidden=>{Object.defineProperty(document,'hidden',{configurable:true,value:hidden});document.dispatchEvent(new Event('visibilitychange'))},hidden);
+   for(const selectionWhileHidden of [true,false]){
+    const pending=page.waitForEvent('filechooser');await submit('Encontre o arquivo reserva');const native=await pending;
+    await visibility(true);assert.equal(await page.locator('input[type=file]').count(),1,'seletor Android não cancela ao ocultar');
+    assert.equal(await el('fileResults').textContent(),'');assert.equal(await el('fileQuery').inputValue(),'');
+    if(selectionWhileHidden){await native.setFiles(small);assert.equal(await el('fileResults').textContent(),'');assert.equal(await page.evaluate(()=>typeof fileResume),'function')}
+    await visibility(false);if(!selectionWhileHidden)await native.setFiles(small);
+    await has('fileInfo','examinad');assert.equal(await el('fileResults').locator('li').count(),2);
+    assert.equal(await native.element().evaluate(input=>input.files.length),0);assert.equal(await page.locator('input[type=file]').count(),0);
+    assert.equal(await page.evaluate(()=>fileResume),null);
+   }
+   for(const close of ['panel','pagehide']){
+    const pending=page.waitForEvent('filechooser');await submit('Encontre o arquivo reserva');const stale=await pending;
+    await visibility(true);await stale.setFiles(small);
+    await page.evaluate(close=>{window.staleInput=filePicker;if(close==='panel')scene(false);else window.dispatchEvent(new Event('pagehide'))},close);
+    await visibility(false);
+    await page.evaluate(()=>{window.staleInput.dispatchEvent(new Event('change'));window.staleInput.dispatchEvent(new Event('cancel'));window.staleInput=null});
+    assert.equal(await el('fileResults').textContent(),'');assert.equal(await el('fileQuery').inputValue(),'');
+    assert.equal(await stale.element().evaluate(input=>input.files.length),0);assert.equal(await page.locator('input[type=file]').count(),0);
+    assert.equal(await page.evaluate(()=>fileResume),null);
+   }
+   await choose('Encontre o arquivo inexistente',small);assert.match(await el('fileInfo').textContent(),/Nenhum nome/);
+   await choose('Encontre o arquivo reserva',large);assert.equal(await el('fileResults').locator('li').count(),5);assert.match(await el('fileInfo').textContent(),/parcial/i);assert.match(await el('fileInfo').textContent(),/500 entradas/);
+   accept=false;await submit('Encontre o arquivo recusa');await has('fileInfo','recusada');accept=true;
+   const cancelled=page.waitForEvent('filechooser');await submit('Encontre o arquivo cancelar');const chooser=await cancelled;await (await chooser.element()).evaluate(input=>input.dispatchEvent(new Event('cancel')));await has('fileInfo','cancelada');
+   await page.evaluate(()=>{window.directoryDescriptor=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'webkitdirectory');delete HTMLInputElement.prototype.webkitdirectory});
+   await submit('procure arquivo indisponivel');await has('fileInfo','indisponível');
+   await page.evaluate(()=>Object.defineProperty(HTMLInputElement.prototype,'webkitdirectory',window.directoryDescriptor));
+   await page.evaluate(()=>{window.savedFileClick=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type==='file')throw new Error('Seletor bloqueado');return window.savedFileClick.call(this)}});
+   await submit('procure arquivo falha');await has('fileInfo','Não consegui abrir');await page.evaluate(()=>HTMLInputElement.prototype.click=window.savedFileClick);
+   const remoteBefore=requests.length,dialogBefore=dialogs.length;
+   for(const text of ['Encontre o arquivo reserva no notebook','Encontre aquele arquivo no notebook','O que fizemos ontem no notebook?','Encontre o arquivo reserva na nuvem'])await submit(text);
+   assert.equal(dialogs.length,dialogBefore);assert.equal(requests.slice(remoteBefore).filter(row=>['/tools','/chat','/memory'].includes(row.path)).length,0,'pedido remoto não vira local ou modelo');
+   await context.setOffline(true);await choose('procure arquivo reserva',small);await context.setOffline(false);
+   await el('sprite').focus();await page.keyboard.press('v');await page.keyboard.press('v');
+   const voiceBefore=dialogs.length;await page.evaluate(()=>window.localRecognition.onresult({results:[[{transcript:'Encontre o arquivo reserva'}]]}));await el('sendVoice').waitFor();assert.equal(dialogs.length,voiceBefore);
+   await el('question').fill('Encontre aquele arquivo');await el('sendVoice').click();await has('fileInfo','parte do nome');
+   await submit('voltar');assert.equal(await el('fileResults').textContent(),'');
+   await page.waitForTimeout(150);
+   const records=await page.evaluate(()=>localRequest('/memory',{action:'export'}));
+   assert(records.items.some(row=>row.text.includes('Busca em arquivos locais')));
+   assert.doesNotMatch(JSON.stringify(requests)+JSON.stringify(records),/reserva-privada|reserva-subpasta|CONTEUDO-NAO-LER|onerror=alert|pasta-sintetica|inexistente|cancelar|indisponivel/);
+   assert.equal(requests.filter(row=>row.path==='/chat'||row.path==='/tools').length,0);assert.deepEqual(external,[]);
+   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+   await page.goto(pathToFileURL(path.join(root,'index.html')).href);await submit('O que fizemos ontem?');await has('memoryInfo','--estado-local');assert.equal(await el('lab').getAttribute('aria-hidden'),'false');
+   await choose('procure arquivo reserva',small);
+   assert(await el('lab').evaluate(node=>node.scrollWidth<=node.clientWidth));
+  }finally{await context.close()}
+ }
+ const withoutState=await startServer(0,true,false,false);
+ try{
+  const page=await browser.newPage();const calls=[];
+  page.on('request',request=>{if(request.method()==='POST')calls.push(new URL(request.url()).pathname)});
+  await page.goto(`http://127.0.0.1:${withoutState.port}/`);
+  await postQuestion(page,'O que fizemos ontem?');
+  assert.match(await page.locator('#memoryInfo').textContent(),/--estado-local/);
+  assert.equal(await page.locator('#lab').getAttribute('aria-hidden'),'false');
+  assert(!calls.some(path=>['/memory','/chat','/tools'].includes(path)));
+  await page.close();
+ }finally{await stopServer(withoutState.child)}
+ assert.equal(inferenceCount(),initialCalls,'ações locais não usam inferência');
+ console.log('PASS: local-only desktop/móvel Chromium; SQLite ontem vazio/30, filtro sem flash, erro, pasta real setFiles(directory), limites 5/500, recusa/cancelamento/indisponibilidade, voz revisada, sem conteúdo/upload/inferência.');
 }

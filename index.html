@@ -94,8 +94,9 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 #keyActions{display:flex;flex-wrap:wrap;gap:8px}#keyActions button{flex:1 1 160px}
 #settings #removeKey{background:transparent;color:#bebbd6;border-color:#4d496e}
 #settings #keyStatus{margin:0;color:#7ce9d6}#keyStatus:empty{display:none}
-#memory label,#memory form{display:grid;gap:8px;margin:10px 0;min-width:0;font-size:14px}
+#memory label,#memory form,#localFiles label,#localFiles form{display:grid;gap:8px;margin:10px 0;min-width:0;font-size:14px}
 #memory details,#noteList article{border-top:1px solid #464063;margin:10px 0;padding:8px 0}
+#fileResults{overflow-wrap:anywhere;user-select:text}
 #memory small{color:#b3a9e0}#noteList{max-height:40vh;overflow:auto}#noteList p{white-space:pre-wrap;user-select:text}
 #memory textarea{background:#08091e;color:#fff;border:1px solid #7665a5;border-radius:6px;user-select:text;resize:vertical;font:inherit;padding:12px;width:100%}
 #memory .toggle,.toggle{display:flex;gap:9px;align-items:center;min-height:44px} .toggle input{width:21px;height:21px;accent-color:var(--mint);flex:none}
@@ -198,6 +199,8 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 <section class="tile" id="memory">
 <h2>Memória e atividades</h2>
 <p id="memoryInfo" role="status">Inicie com --estado-local para usar notas privadas.</p>
+<p id="memoryFilter">Busca normal · até 30 registros.</p>
+<button id="normalMemory" type="button" hidden>Voltar à busca normal</button>
 <div id="notes" hidden>
 <label class="toggle"><input id="recordLog" type="checkbox">Registrar atividades nesta sessão, sem textos</label>
 <details id="editor"><summary id="editTitle">Nova memória</summary>
@@ -211,6 +214,12 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 <div id="noteList"></div>
 <button id="downloadNotes">Exportar tudo · JSON</button>
 </div></section>
+<section class="tile" id="localFiles" hidden>
+<h2>Encontrar arquivo neste aparelho</h2>
+<p id="fileInfo" role="status">Busca apenas local, pelo nome, sem ler conteúdo.</p>
+<form id="findFile"><label>Parte do nome<input id="fileQuery" maxlength="160" autocomplete="off" required></label><button>Escolher pasta e buscar</button></form>
+<ul id="fileResults"></ul>
+</section>
 <section id="services" class="tile"><h2>Serviços</h2>
 <div class="stat">Avatar da Sagi<span class="tag active">Em execução</span></div>
 <div class="stat">Comandos de voz<span class="tag" id="voiceStatus"></span></div>
@@ -556,8 +565,8 @@ $('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').t
 $('disconnect').addEventListener('click',()=>device('disconnect'));
 $('forget').addEventListener('click',()=>{if(window.confirm('Esquecer o notebook e exigir novo pareamento?'))device('forget')});
 $('demoRequest').addEventListener('click',()=>toolAction({action:'propose',tool:'draft'}));
-let activeTicket='',toolExpiry,toolWaiting=false,toolSerial=0,notebookRequest=null,deviceRequestId='';
-const notebookTools={browser:'navegador, página inicial https://duckduckgo.com/',search:'busca no DuckDuckGo',editor:'Editor de Texto (org.gnome.TextEditor.desktop)',calculator:'Calculadora (org.gnome.Calculator.desktop)',notes:'Gnote (org.gnome.Gnote.desktop), aplicativo de notas, sem selecionar ou ler documentos'};
+let activeTicket='',toolExpiry,toolWaiting=false,toolSerial=0,notebookRequest=null;
+const notebookTools={browser:'navegador, página inicial https://duckduckgo.com/',search:'busca no DuckDuckGo',editor:'Editor de Texto',calculator:'Calculadora',notes:'Gnote, aplicativo de notas, sem selecionar ou ler documentos'};
 function notebookStatus(tool,state){
  const target='Destino: notebook · '+notebookTools[tool]+'. ';
  const result={pending:'Pedido enviado. Aguarde aprovação ou recusa no notebook; abertura não confirmada.',denied:'Pedido recusado no notebook. Sem autorização ativa.',expired:'Pedido expirado. Sem autorização ativa.',failed:'Falha no notebook: não foi possível encaminhar ao aplicativo. Ele pode estar ausente ou indisponível; nada será instalado.',dispatched:'Pedido encaminhado ao aplicativo pelo notebook. Não confirmei que abriu, carregou a página ou retornou resultados.',stopped:'Pedido interrompido. Sem autorização ativa.'};
@@ -569,12 +578,10 @@ function failNotebook(reason){
  $('toolResult').textContent='Destino: notebook · '+notebookTools[tool]+'. '+reason+' Nenhuma ação executada neste aparelho. Execução no notebook não confirmada. Não vou repetir automaticamente.';
 }
 function updateNotebook(data){
- deviceRequestId=data.request_id||'';
  if(!notebookRequest)return;
  if(data.state!=='connected'){failNotebook('Notebook desconectado; autorização encerrada.');return}
- if(notebookRequest.phase!=='pending'||!data.request_id||data.request_id===notebookRequest.previousId)return;
- if((notebookRequest.id&&notebookRequest.id!==data.request_id)||data.tool!==notebookRequest.tool){failNotebook('Pedido substituído no notebook.');return}
- notebookRequest.id=data.request_id;
+ if(notebookRequest.phase!=='pending')return;
+ if(!notebookRequest.id||data.request_id!==notebookRequest.id||data.tool!==notebookRequest.tool)return;
  $('toolResult').textContent=notebookStatus(data.tool,data.demo);
  if(['denied','expired','failed','dispatched','stopped'].includes(data.demo))notebookRequest=null;
 }
@@ -585,9 +592,10 @@ async function toolAction(body){
  if(toolWaiting||!settingsEnabled||!lab||document.hidden)return;
  const pending=notebookRequest;
  clearTool();const serial=toolSerial;toolWaiting=true;
- if(body.action==='propose')notebookRequest=notebookTools[body.tool]?{tool:body.tool,phase:'proposing',previousId:deviceRequestId}:null;
+ if(body.action==='propose')notebookRequest=notebookTools[body.tool]?{tool:body.tool,phase:'proposing'}:null;
  else if(body.action==='allow'&&pending){notebookRequest=pending;notebookRequest.phase='sending'}
  else if(body.action==='deny')notebookRequest=null;
+ if(notebookRequest)pauseDevice();
  $('approveTool').disabled=$('denyTool').disabled=true;
  $('toolResult').textContent='Consultando…';
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),body.action==='suggest'?95000:7000);
@@ -601,9 +609,16 @@ async function toolAction(body){
    $('toolResult').textContent='Proposta · Destino: '+data.device+' · '+data.scope+(notebookRequest?' '+notebookTools[notebookRequest.tool]+'. Aprovar aqui só envia o pedido; autorize também no notebook.':'')+' Aprovação única em até 30 s.';
    $('toolConsent').hidden=false;
    toolExpiry=setTimeout(()=>{clearTool();$('toolResult').textContent='Pedido expirado. Nenhuma autorização ativa.'},30000);
+   if(notebookRequest)device();
   }else{
    $('toolResult').textContent=(pending?'Destino: notebook · '+notebookTools[pending.tool]+'. ':'')+data.result+(pending?' Não confirmei abertura. Não vou repetir automaticamente.':'');
-   if(body.action==='allow'){if(notebookRequest)notebookRequest.phase='pending';joy=now()+950;device()}
+   if(body.action==='allow'){
+    if(notebookRequest){
+     if(typeof data.request_id!=='string'||!data.request_id){failNotebook('Identificador do pedido não confirmado.');return}
+     notebookRequest.id=data.request_id;notebookRequest.phase='pending';
+    }
+    joy=now()+950;pauseDevice();device();
+   }
   }
   if(memoryEnabled)memoryAction();
  }catch(e){
@@ -796,13 +811,13 @@ $('panelNav').addEventListener('click',event=>{
  const target=$(link.getAttribute('href').slice(1));
  target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
 });
-function scene(open,search=false){
- if(!open){clearTool();$('toolResult').textContent='Sem autorização ativa.'}
+function scene(open,search=false,loadMemory=true){
+ if(!open){clearTool();clearFileSearch();$('toolResult').textContent='Sem autorização ativa.'}
  lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
  attr('sprite','aria-label',open?'Sagi. Toque para voltar à tela principal.':'Sagi. Deslize para cima ou pressione H para abrir o homelab. Segure para falar.');
- if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device(search&&['disconnected','rejected','unavailable',''].includes(deviceState)?'discover':undefined);if(memoryEnabled)memoryAction()}else{stopMetrics();stopSettings()}
+ if(open){$('lab').scrollTop=0;report();startMetrics();loadSettings();device(search&&['disconnected','rejected','unavailable',''].includes(deviceState)?'discover':undefined);if(memoryEnabled&&loadMemory)memoryAction()}else{stopMetrics();stopSettings()}
  gazeExpiry=0;tx=0;ty=0;
  stopSpeech();reply(open?'Abri o painel. Vou ficar aqui no canto.':'Voltei!',2100,false);
 }
@@ -871,7 +886,18 @@ function animate(t){
 }
 const monitoring=false; // SAGI_METRICS
 const memoryEnabled=false; // SAGI_MEMORY
-let editing=null,lastTurn='',attachment=null,notesBusy=false;
+let editing=null,lastTurn='',attachment=null,notesBusy=false,memoryFilter='',notesController=null,notesSerial=0,notesReading=false;
+function setMemoryFilter(filter){
+ memoryFilter=filter;$('noteList').textContent='';
+ $('memoryFilter').textContent=filter==='yesterday'?'Filtro: ontem · dia civil anterior neste servidor · até 30 registros.':'Busca normal · até 30 registros.';
+ $('normalMemory').hidden=filter!=='yesterday';
+ $('memoryInfo').textContent=memoryEnabled?'Consultando memória…':'Memória indisponível: inicie com --estado-local. Nenhuma inferência ou consulta ao notebook.';
+}
+function showYesterday(){
+ setMemoryFilter('yesterday');$('searchNotes').value='';
+ scene(true);$('memory').scrollIntoView({block:'start'});
+}
+
 function editNote(row){
  editing=row?{id:row.id,revision:row.revision}:null;
  $('editTitle').textContent=row?'Corrigir memória':'Nova memória';
@@ -898,32 +924,46 @@ function renderNote(row){
  add('Apagar',()=>{if(window.confirm('Apagar este registro do aparelho?'))memoryAction({action:'delete',...ref})});
  $('noteList').appendChild(item);
 }
-async function memoryAction(body={action:'search',query:$('searchNotes').value||''}){
- if(!memoryEnabled||notesBusy)return;
- notesBusy=true;
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+async function memoryAction(body=memoryFilter==='yesterday'?{action:'yesterday'}:{action:'search',query:$('searchNotes').value||''}){
+ if(!memoryEnabled)return;
+ const reading=['search','yesterday'].includes(body.action);
+ if(notesBusy&&!notesReading){$('memoryInfo').textContent='Aguarde a gravação terminar antes de consultar.';return}
+ if(notesController)notesController.abort();
+ notesBusy=true;notesReading=reading;
+ const serial=++notesSerial,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);notesController=controller;
+ if(reading){$('noteList').textContent='';$('memoryInfo').textContent='Consultando memória…'}
  try{
-  const data=await localRequest('/memory',body,controller.signal);
-  if(!lab||document.hidden)return;
+  let data=await localRequest('/memory',body,controller.signal);
+  if(serial!==notesSerial||!lab||document.hidden)return;
   if(body.action==='export'){
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data.items,null,2)],{type:'application/json'}));
    a.download='sagi-memoria.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);return;
   }
   if(['add','edit','delete','finish'].includes(body.action))editNote(null);
-  if(body.action!=='search')$('searchNotes').value='';
+  if(!reading)$('searchNotes').value='';
+  if(!reading&&memoryFilter==='yesterday'){
+   data=await localRequest('/memory',{action:'yesterday'},controller.signal);
+   if(serial!==notesSerial||!lab||document.hidden)return;
+  }
   $('notes').hidden=false;$('recordLog').checked=data.logging;
   $('useLast').hidden=!!editing||!lastTurn;
-  $('memoryInfo').textContent=data.failed?'Uma atividade não pôde ser registrada.':data.items.length?'Até 30 registros recentes. Anexos só com confirmação.':'Nenhum registro encontrado. Conversas não são salvas automaticamente.';
-  $('noteList').textContent='';for(const row of data.items)renderNote(row);
- }catch(e){$('memoryInfo').textContent=e.message+' Confira antes de repetir.';if(body.action==='logging')$('recordLog').checked=!body.enabled}
- finally{clearTimeout(timer);notesBusy=false}
+  $('memoryInfo').textContent=data.failed?'Uma atividade não pôde ser registrada.':data.items.length?'Até 30 registros recentes. Anexos só com confirmação.':memoryFilter==='yesterday'?'Nenhum registro de ontem. Só notas e atividades registradas; não vou inferir o que aconteceu.':'Nenhum registro encontrado. Conversas não são salvas automaticamente.';
+  $('noteList').textContent='';for(const row of data.items.slice(0,30))renderNote(row);
+ }catch(e){
+  if(serial!==notesSerial)return;
+  if(reading)$('noteList').textContent='';
+  $('memoryInfo').textContent=reading?'Não consegui consultar a memória. '+e.message+' Tente novamente; nenhuma inferência feita.':e.message+' Confira antes de repetir.';
+  if(body.action==='logging')$('recordLog').checked=!body.enabled;
+ }finally{clearTimeout(timer);if(serial===notesSerial){notesBusy=false;notesReading=false;notesController=null}}
 }
 $('noteForm').addEventListener('submit',e=>{e.preventDefault();const text=$('noteText').value.trim();if(text)memoryAction(editing?{action:'edit',...editing,text}:{action:'add',kind:$('noteKind').value,text})});
-$('findNote').addEventListener('submit',e=>{e.preventDefault();memoryAction()});
+$('findNote').addEventListener('submit',e=>{e.preventDefault();setMemoryFilter('');memoryAction()});
+$('normalMemory').addEventListener('click',()=>{setMemoryFilter('');$('searchNotes').value='';memoryAction()});
 $('cancelEdit').addEventListener('click',()=>editNote(null));
 $('recordLog').addEventListener('change',()=>memoryAction({action:'logging',enabled:$('recordLog').checked}));
 $('downloadNotes').addEventListener('click',()=>{if(window.confirm('Exportar todas as notas e atividades? O arquivo em Downloads não é privado.'))memoryAction({action:'export'})});
 $('useLast').addEventListener('click',()=>{$('noteKind').value='conversa';$('noteText').value=lastTurn.slice(0,1200);$('noteText').focus()});
+$('findFile').addEventListener('submit',event=>{event.preventDefault();runFileSearch($('fileQuery').value.trim())});
 $('memory').addEventListener('keydown',e=>e.stopPropagation());
 
 const backend=''; // SAGI_PROVIDER
@@ -995,18 +1035,24 @@ function routeAction(phrase){
  let text=phrase.trim().replace(/^sagi\b[\s,;:!?.—-]*/iu,'').replace(/^(?:por favor[,;:]?\s+)/iu,'');
  text=text.replace(/[,;:]?\s+por favor[.!?]*$/iu,'');
  const place='(?:no (?:meu )?(?:notebook|computador)|no tablet|aqui|neste aparelho)';
- const places=[...text.matchAll(new RegExp('\\b'+place+'\\b','giu'))].map(m=>/notebook|computador/iu.test(m[0])?'notebook':/tablet/iu.test(m[0])?'tablet':'local');
- const conflict=new Set(places).size>1;
- const destination=places[0]||'local';
  const prefix=text.match(new RegExp('^('+place+')[,;:]?\\s+','iu'));
  const suffix=text.match(new RegExp('\\s+('+place+')[.!?]*$','iu'));
+ const places=[prefix?.[1],suffix?.[1]].filter(Boolean).map(value=>/notebook|computador/iu.test(value)?'notebook':/tablet/iu.test(value)?'tablet':'local');
+ const conflict=new Set(places).size>1;
+ const destination=places[0]||'local';
  if(suffix)text=text.slice(0,suffix.index).trim();
  if(prefix)text=text.slice(prefix[0].length).trim();
  const plain=actionText(text).replace(/[.!?]+$/,'').trim();
  const intent=plain.replace(/^(?:(?:eu )?quero (?:que (?:voce|a sagi) )?|(?:voce )?pode(?:ria)?\s+)/u,'');
  let action=null;
+ const files=text.replace(/[.!?]+$/u,'').match(/^(?:encontre|encontrar|procure|procurar)(?:\s+(?:o|aquele|um))?\s+arquivo(?:\s+([\s\S]*))?$/iu);
  const search=text.match(/^(?:pesquise|pesquisa|pesquisar|busque|buscar)(?:\s+|[:,]\s*|(?=[.!?]*$))([\s\S]*)$/iu);
- if(/^(?:abra|abre|abrir)(?: o)? navegador$/.test(plain))action={tool:'browser',url:'about:blank'};
+ if(plain==='o que fizemos ontem')action={tool:'yesterday'};
+ else if(files){
+  action={tool:'files',query:(files[1]||'').replace(/[.!?]+$/u,'').trim()};
+  if(/(?:\b(?:no servidor|na nuvem|em outro aparelho|remotamente))\b/iu.test(text))action.error='Busca de arquivos apenas local. Não consulto aparelhos remotos, nuvem ou modelo.';
+ }
+ else if(/^(?:abra|abre|abrir)(?: o)? navegador$/.test(plain))action={tool:'browser',url:'about:blank'};
  else if(/^(?:abra|abre|abrir)(?: o)? (?:editor|editor de texto|aplicativo de texto)$/.test(plain))action={tool:'editor'};
  else if(/^(?:abra|abre|abrir)(?: a)? calculadora$/.test(plain))action={tool:'calculator'};
  else if(/^(?:abra|abre|abrir)(?: (?:as|minhas|as minhas|o|meu))? (?:notas|gnote|aplicativo de notas)$/.test(plain))action={tool:'notes'};
@@ -1033,7 +1079,7 @@ function routeAction(phrase){
  const addresses=text.match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|javascript:|data:|file:|vbscript:|blob:|about:|intent:)\S*/giu)||[];
  for(const address of addresses){try{pageAddress(address)}catch(e){return {error:'URL perigosa ou inválida recusada. Nada enviado ao modelo.'}}}
  if(/\b(?:javascript|data|file|vbscript|blob):/iu.test(text)||
-    /^(?:abra|abre|abrir|acesse|acessar|pesquise|pesquisa|pesquisar|busque|busca|buscar|envie|enviar|mande|mandar|apague|apagar|exclua|excluir|delete|deletar|remova|remover|instale|instalar|execute|executar|rodar|rode|reinicie|reiniciar|formate|formatar|compre|comprar|pague|pagar|transfira|transferir|publique|publicar|compartilhe|compartilhar|baixe|baixar|mova|mover|copie|copiar|feche|fechar|conecte|conectar|controle|controlar|autorize|autorizar|permita|permitir|agende|agendar)\b/u.test(intent)||
+    /^(?:abra|abre|abrir|acesse|acessar|encontre|encontrar|procure|procurar|pesquise|pesquisa|pesquisar|busque|busca|buscar|envie|enviar|mande|mandar|apague|apagar|exclua|excluir|delete|deletar|remova|remover|instale|instalar|execute|executar|rodar|rode|reinicie|reiniciar|formate|formatar|compre|comprar|pague|pagar|transfira|transferir|publique|publicar|compartilhe|compartilhar|baixe|baixar|mova|mover|copie|copiar|feche|fechar|conecte|conectar|controle|controlar|autorize|autorizar|permita|permitir|agende|agendar)\b/u.test(intent)||
     /^(?:ligue|ligar|desligue|desligar|inicie|iniciar|atualize|atualizar|ative|ativar|desative|desativar|crie|criar|edite|editar|altere|alterar|salve|salvar)\s+(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas)\s+)*(?:notebook|computador|tablet|aparelho|navegador|aplicativo|app|editor|calculadora|gnote|arquivo|pasta|documento|nota|notas|programa|sistema|mensagem|conta|alarme|lembrete)\b/u.test(intent)){
   if(conflict)return {error:'Destinos conflitantes. Qual destino: este aparelho, tablet ou notebook? Esclareça antes de executar.'};
   return {error:'Ação indisponível nesta entrega. Nada enviado ao modelo. Tente “abrir painel” para os comandos existentes.'};
@@ -1049,11 +1095,56 @@ async function recordBrowserAction(tool,outcome){
  }catch(e){$('memoryInfo').textContent='Não confirmei o registro da atividade relatada pelo navegador. Não vou repetir.'}
  finally{clearTimeout(timer)}
 }
+let filePicker=null,fileCleanup=null,fileResume=null;
+function clearFileSearch(){
+ if(fileCleanup)fileCleanup();
+ if(filePicker){filePicker.value='';filePicker.remove();filePicker=null}
+ fileResume=null;$('fileQuery').value='';$('fileResults').textContent='';$('fileInfo').textContent='';
+}
+function runFileSearch(query){
+ clearFileSearch();lastTurn='';attachment=null;$('useLast').hidden=true;
+ // Abrir o painel não deve consultar ou exibir memórias para procurar arquivos.
+ if(!lab)scene(true,false,false);
+ $('localFiles').hidden=false;$('localFiles').scrollIntoView({block:'start'});
+ const info=$('fileInfo');
+ if(!query){info.textContent='Qual parte do nome do arquivo? Digite abaixo. Busca apenas local; não vou inferir pela conversa.';$('fileQuery').focus();return}
+ if(query.length>160||/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(query)){info.textContent='Nome inválido: use até 160 caracteres, sem controles ou invisíveis.';return}
+ const input=document.createElement('input');input.type='file';
+ const finish=(outcome,message)=>{clearFileSearch();query='';info.textContent=message;recordBrowserAction('files',outcome)};
+ if(!('webkitdirectory' in input)){finish('failed','Seletor de pasta indisponível neste navegador. Busca apenas local; nenhum arquivo ou nome enviado.');return}
+ input.setAttribute('webkitdirectory','');input.multiple=true;input.hidden=true;
+ if(!window.confirm('Destino: este aparelho, busca apenas local.\nEscolher uma pasta uma única vez, incluindo subpastas. Use pastas pequenas. Comparar apenas nomes: no máximo 500 entradas e mostrar até 5 resultados. Não ler conteúdo; arquivos e nomes não serão enviados nem persistidos.\nPermitir somente esta busca?')){finish('denied','Busca recusada. Nenhuma pasta examinada. Busca apenas local.');return}
+ let names=[];
+ const cleanup=()=>{input.removeEventListener('change',selected);input.removeEventListener('cancel',cancelled);input.value='';input.remove();if(filePicker===input){filePicker=null;fileCleanup=null;fileResume=null}query='';names=[]};
+ const cancelled=()=>{if(filePicker!==input)return;cleanup();finish('denied','Seleção cancelada. Nenhuma pasta examinada. Busca apenas local.')};
+ const selected=()=>{
+  if(filePicker!==input)return;
+  if(document.hidden){fileResume=selected;return}
+  fileResume=null;
+  let files=input.files;
+  try{
+   if(!files?.length){cancelled();return}
+   const examined=Math.min(files.length,500),term=actionText(query);let matches=0;
+   for(let i=0;i<examined;i++)if(actionText(files[i].name).includes(term)){matches++;if(names.length<5)names.push(files[i].webkitRelativePath||files[i].name)}
+   const partial=files.length>500||matches>5;
+   const message=(partial?'Resultado parcial. ':matches?'Nomes encontrados. ':'Nenhum nome encontrado. ')+examined+' entradas examinadas; até 5 resultados. Busca apenas local, sem ler conteúdo ou enviar nomes. Escolha novamente para outra busca.';
+   const outcome=partial?'partial':matches?'found':'empty';
+   const results=names.map(name=>{const item=document.createElement('li');item.textContent=name;return item});
+   cleanup();finish(outcome,message);$('fileResults').append(...results);
+  }catch(e){cleanup();finish('failed','Não consegui examinar os nomes da pasta. Busca apenas local; nada enviado.')}
+  finally{files=null}
+ };
+ input.addEventListener('change',selected);input.addEventListener('cancel',cancelled);
+ filePicker=input;fileCleanup=cleanup;document.body.appendChild(input);info.textContent='Aguardando escolha de pasta. Busca apenas local.';
+ try{input.click()}catch(e){cleanup();finish('failed','Não consegui abrir o seletor de pasta. Busca apenas local; nada enviado.')}
+}
+$('localFiles').addEventListener('keydown',event=>event.stopPropagation());
+window.addEventListener&&window.addEventListener('pagehide',clearFileSearch);
 function runBrowserAction(action){
  if(action.error){notice(action.error,7000);return}
  if(action.destination==='notebook'){
   if(!notebookTools[action.tool]){notice('Ação indisponível no notebook. Nada executado neste aparelho ou enviado ao modelo.',8000);return}
-  if(action.tool==='search'&&!action.url){notice('Qual assunto você quer pesquisar no notebook? Digite o termo; não vou inferir pela conversa.',8000);return}
+  if(action.tool==='search'&&!action.url){typeHere();$('question').value='No notebook, Pesquise ';notice('Qual assunto você quer pesquisar no notebook? Complete o formulário; não vou inferir pela conversa.',8000);return}
   if(action.tool==='search'&&([...action.query].length>160||new TextEncoder().encode(action.query).length>320||action.query!==action.query.trim())){notice('Termo para o notebook inválido: use de 1 a 160 caracteres e até 320 bytes UTF-8, sem espaços nas bordas.',8000);return}
   lastTurn='';attachment=null;$('useLast').hidden=true;
   if(!devicesEnabled||!settingsEnabled){notice('Notebook desconectado ou suporte indisponível. Nada executado neste aparelho ou enviado ao modelo. Não vou repetir automaticamente.',9000);return}
@@ -1064,7 +1155,9 @@ function runBrowserAction(action){
  if(notebookTools[action.tool]&&!['browser','search'].includes(action.tool)){notice('Aplicativo disponível somente com destino explícito notebook. Nada executado ou enviado ao modelo.',8000);return}
  const tablet=/Android/i.test(navigator.userAgent||'')&&!/Mobile/i.test(navigator.userAgent||'');
  if(action.destination==='tablet'&&!tablet){notice('Não confirmei que este aparelho é o tablet. Nada executado; use “aqui” ou “neste aparelho” para o navegador local.',8000);return}
- if(!action.url){notice('Qual assunto você quer pesquisar? Digite o assunto; não vou inferir pela conversa.',7000);return}
+ if(action.tool==='yesterday'){lastTurn='';attachment=null;$('useLast').hidden=true;showYesterday();return}
+ if(action.tool==='files'){runFileSearch(action.query);return}
+ if(!action.url){typeHere();$('question').value='Pesquise ';notice('Qual assunto você quer pesquisar? Complete “Pesquise ” no formulário; não vou inferir pela conversa.',7000);return}
  const destination=action.destination==='tablet'?'tablet, neste navegador local':'este aparelho, neste navegador local';
  const effect=action.tool==='browser'?'Abrir uma nova aba vazia (about:blank), sem rede.':action.tool==='search'?'Abrir uma nova aba e enviar estes termos ao DuckDuckGo:\n'+action.query:'Abrir uma nova aba e acessar esta URL HTTPS:\n'+action.url;
  lastTurn='';attachment=null;$('useLast').hidden=true;
@@ -1203,8 +1296,8 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){if(busy){requestId++;chatController?.abort();chatController=null;busy=false}clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('useLast').hidden=true;$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
- else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
+ if(document.hidden){if(filePicker){$('fileQuery').value='';$('fileResults').textContent=''}else clearFileSearch();if(busy){requestId++;chatController?.abort();chatController=null;busy=false}clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('useLast').hidden=true;$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ else{if(fileResume)fileResume();frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};
 if(motionQuery.addEventListener)motionQuery.addEventListener('change',motionChanged);
