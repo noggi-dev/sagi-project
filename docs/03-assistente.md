@@ -4,7 +4,7 @@ O M8_4G tem 2 GB de RAM e 32 GB de armazenamento total. O Acer Aspire 5 tem 12 G
 
 ## A · Tablet sozinho com internet
 
-O Python no tablet serve a interface e encaminha a pergunta ao OpenRouter. A conversa é processada na nuvem. Use o nome exato `openrouter/free`, já fixado no código. A escolha do modelo varia. Faça perguntas não confidenciais. Uma chave do OpenRouter é necessária. Não é preciso comprar créditos para começar.
+O Python no tablet serve a interface e encaminha a pergunta ao OpenRouter. A conversa é processada na nuvem. `openrouter/free` é a sugestão inicial; o painel também aceita IDs `autor/modelo:free`. O roteador escolhe o modelo no serviço, portanto o destinatário varia; selecione ID específico para evitar essa variação. Faça perguntas não confidenciais. Uma chave do OpenRouter é necessária. Confirme acesso, cota e ausência de cobrança na própria conta; não há garantia pessoal verificada.
 
 1. Baixe o ZIP no tablet e mantenha o nome `Sagi-v0.3.zip` na pasta Download. Instale o [Termux por uma fonte oficial](https://github.com/termux/termux-app#installation). Use um único canal de instalação para os componentes.
 2. No Termux, execute os comandos abaixo. O acesso ao armazenamento é usado para copiar a pasta do projeto para o diretório privado. Também é possível importar os arquivos manualmente e evitar essa permissão.
@@ -76,6 +76,6 @@ Abra http://127.0.0.1:8765/ no tablet e recarregue a página. Para desfazer, exe
 
 ## Limites e alternativa pesquisada
 
-A API local aceita apenas uma pergunta por vez. O navegador envia a pergunta atual e não envia capturas, histórico ou arquivos. Outros aplicativos no mesmo aparelho podem alcançar a interface local. Use em equipamento pessoal confiável e encerre quando terminar. Não publique a porta nem aponte o servidor para todas as interfaces.
+A API local aceita apenas uma pergunta por vez. O navegador envia a pergunta atual e, somente por confirmação de **Usar uma vez**, uma nota revisada. Não envia capturas, histórico completo ou arquivos pessoais. Outros aplicativos no mesmo aparelho podem alcançar a interface local. Use em equipamento pessoal confiável e encerre quando terminar. Não publique a porta nem aponte o servidor para todas as interfaces.
 
-A [GroqCloud](https://console.groq.com/docs/rate-limits) tem um plano gratuito com limites por modelo. É uma alternativa para avaliar no futuro se for importante usar um modelo específico na nuvem. Não está integrada nesta versão. A latência e a qualidade em português ainda precisam de teste real antes de implementar memória e ferramentas. NVIDIA é opção explícita de avaliação conversacional interna, com setup, limites, recuperação e privacidade em [NVIDIA](nvidia.md) e [privacidade](privacy.md); não muda o padrão offline nem o boot.
+GroqCloud e Gemini estão integrados ao seletor de texto, com chave privada no ambiente e ID explícito; cotas, acesso e qualidade não foram validados em contas reais. Memória revisável, voz opcional e ferramentas de escopo fixo já têm fluxo local, descrito no [contrato atual](assistente.md), sem validar voz ou IA física. NVIDIA é opção explícita de avaliação conversacional interna, com setup, limites, recuperação e privacidade em [NVIDIA](nvidia.md) e [privacidade](privacy.md); não muda o padrão offline nem o boot.

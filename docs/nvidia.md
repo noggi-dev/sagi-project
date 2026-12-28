@@ -1,6 +1,6 @@
 # NVIDIA · avaliação conversacional interna
 
-NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; NVIDIA pode ser escolhida no painel com chave fornecida pelo próprio painel ou pelo ambiente privado do servidor. Não há fallback nem troca automática. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
+NVIDIA é provedor opcional e explícito para avaliar conversa. O modo `offline` continua padrão para boot e funcionamento sem rede; NVIDIA pode ser escolhida no painel com chave fornecida pelo próprio painel ou pelo ambiente privado do servidor. Não há troca automática. A alternativa Ollama local é optativa e só reenvia a pergunta após confirmação nova, sem memória. Nenhuma chamada real foi feita para validar latência ou qualidade em português brasileiro; o cartão oficial não declara PT-BR entre idiomas suportados.
 
 ## Comparação do endpoint
 
@@ -18,8 +18,8 @@ Build.NVIDIA identifica o endpoint como **Free Endpoint** e publica até **40 re
 
 ## Escolha visual e teste
 
-1. Abra a Sagi pelo servidor local, deslize para cima ou pressione `H`. Em **Serviços → Modelo de conversa**, cole a chave no campo mascarado **Chave de API da NVIDIA** e toque em **Usar nesta sessão**. Se o servidor já tiver chave, pule este passo.
-2. Em **Serviços → Modelo de conversa**, escolha **NVIDIA** e o modelo. A lista contém sugestões locais; **Outro ID NVIDIA** permite informar um ID compatível sem fixar a arquitetura à lista.
+1. Abra a Sagi pelo servidor local, deslize para cima ou pressione `H`. Em **Modelo → Modelo de conversa**, cole a chave no campo mascarado **Chave de API da NVIDIA** e toque em **Usar nesta sessão**. Se o servidor já tiver chave, pule este passo.
+2. Em **Modelo → Modelo de conversa**, escolha **NVIDIA** e o modelo. A lista contém sugestões locais; **Outro ID NVIDIA** permite informar um ID compatível sem fixar a arquitetura à lista.
 3. Confira no catálogo da sua conta o acesso, os termos e a gratuidade desse modelo. Marque a confirmação específica e toque **Aplicar escolha**. Mudar o modelo desmarca a confirmação.
 4. Confira o provedor ativo indicado pelo servidor e toque **Conversar com a Sagi**. Digite uma pergunta livre e envie. Selecionar ou aplicar modelo não executa inferência nem confirma disponibilidade remota; só uma resposta real bem-sucedida valida o caminho conversacional.
 5. Para voltar, escolha **Offline** e aplique. Falhas não trocam de provedor automaticamente.
@@ -43,9 +43,9 @@ Como alternativa para iniciar diretamente pela CLI, confirme previamente os term
 
 ## Limites e recuperação
 
-- Envia somente a pergunta atual junto à persona; sem histórico, memória de conversa, áudio, arquivos ou tools. Cada chamada não recebe turnos anteriores.
+- Envia a pergunta atual junto à persona e, somente após **Usar uma vez**, uma nota revisada. Não envia histórico completo, áudio ou arquivos pessoais; o teste de modelo não inclui memória. Uma sugestão de ferramenta envia o pedido confirmado, mas não concede execução.
 - Contexto local limitado a 700 caracteres; resposta limitada a 320 tokens e chamada HTTP a 30 s. Interface cancela espera após 35 s.
-- Sem streaming. Timeout, erro de rede, 429 ou 5xx mostra erro sem troca de provedor.
+- Sem streaming. Timeout, erro de rede, 429 ou 5xx mostra erro sem troca de provedor. **Testar modelo ativo** pede confirmação e pode consumir cota; tempo e erro exibidos são da última tentativa, não monitor contínuo.
 - Em **HTTP 410**, confira o ID mostrado no erro: o recurso solicitado deixou de estar disponível nesse serviço. Lightning e Nano 30B são modelos distintos. Consulte o catálogo antes de escolher outro modelo. Nas versões com lista antiga, use **Outro ID NVIDIA** e cole `nvidia/nemotron-3.5-bolt-e4b` se disponível sem cobrança na sua conta. A Sagi não troca o modelo nem repete a pergunta.
 - Em 401/403, confira chave, acesso e termos. Para corrigir uma chave, aplique **Offline**, substitua a chave no painel e confirme de novo as condições do modelo. A recuperação não reenvia automaticamente a pergunta anterior.
 - Cancelar na interface aborta a solicitação do navegador, mas não garante que upstream pare processamento ou cobrança.

@@ -66,13 +66,13 @@ Para atualização, transfira outra cópia para um nome privado novo e confira s
 
 A cópia inicial verificada foi `~/sagi-7057b9cbb4`, executada offline sem banco e sem túnel. A cópia privada `~/sagi-5e2208da37` foi anterior; `~/sagi-98bfc22` é a cópia mais recente confirmada nesta documentação, com ZIP conferido e arquivos `index.html`, `sagi.py` e `tablet.sh`. `sagi-offline-nova` abaixo é somente um nome de exemplo para futuras cópias. Em 26/12/2026, prévia física offline autorizada rodou isolada em `~/sagi-1be6b55-preview` na porta 8767, com banco de teste dentro da pasta. A transferência confirmou `Preview callback: started`; fontes e ZIP têm hashes documentados em [Fase 3](architecture.md#fase-3). A cópia real `~/sagi-98bfc22`, o banco real, o inicializador e a porta 8765 não foram alterados. Não foi deploy padrão diário. A prévia pode ser encerrada com Ctrl+C se estiver em primeiro plano; em segundo plano, identifique o PID pelo caminho exato `sagi-1be6b55-preview` e use `kill -TERM` somente nesse PID. Preserve arquivos e banco. Só volte à porta 8765 após iniciar separadamente a instalação antiga, caso esteja parada. Não use `cp` nem extraia sobre destino existente: crie pasta privada nova e recuse colisões.
 
-No notebook, gere pacote com quatro arquivos na raiz:
+No notebook, gere pacote com cinco arquivos na raiz:
 
 ```bash
-pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py memory.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
 ```
 
-Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py`, `companion.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do último arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
+Registre o hash esperado por canal confiável. O ZIP contém `index.html`, `sagi.py`, `companion.py`, `memory.py` e `tablet.sh` diretamente na raiz; `zipfile` remove o prefixo `scripts/` do último arquivo. No Termux, confira o SHA-256 antes de extrair; não extraia se divergir. Extraia somente em pasta privada nova, nunca sobre pasta existente:
 
 ```bash
 mkdir -m 700 "$HOME/sagi-offline-nova" && cd "$HOME/sagi-offline-nova" && sha256sum -c /caminho/privado/sagi-tablet.sha256 && python -m zipfile -e /caminho/privado/sagi-tablet.zip .
@@ -104,3 +104,11 @@ Veja [NVIDIA](nvidia.md) para configuração manual sem alterar boot e [arquitet
 ## Reversão
 
 Encerre o teste. Remova somente `~/.local/bin/sagi-homelab` se confirmar que foi criado por este procedimento. Remova a cópia privada do script apenas se não precisar dela. Como não houve permissão de armazenamento compartilhado, não há permissão a revogar; se conceder alguma em outro fluxo, revogue-a nas configurações Android. Preserve APKs e dados desejados. Desinstale Termux ou Termux:Boot somente se instalados para este teste e após preservar seus dados, pois a desinstalação pode apagá-los.
+
+## Atualização do assistente pessoal
+
+Antes de instalar a entrega atual, siga o [backup SQLite e reversão](assistente.md#b--banco-privado-e-reversão-antes-da-instalação): `estado.sqlite3` não é migrado; notas usam `memoria.sqlite3` separado. Inclua `memory.py` mesmo no pacote offline. Não extraia sobre cópia existente nem altere o boot para ensaiar. O painel oferece NVIDIA, OpenRouter, GroqCloud, Gemini e Ollama, com aplicação explícita e sem mudança automática; Codex fica no terminal. Esta entrega foi ensaiada localmente, sem novo deploy, ADB ou validação física de voz/IA.
+
+### Ensaio isolado do assistente
+
+Para validação separada da revisão `720e2f0`, a pasta reservada é `~/sagi-720e2f0-preview`, com `HOME` de teste dentro dela, quatro fontes (`index.html`, `sagi.py`, `memory.py`, `companion.py`) e um `runner` local, sem `tablet.sh`. Usa `127.0.0.1:8772`, exclusivamente offline no início, sem copiar chaves, dados, permissões ou vínculo anterior. O instalador recusa pasta existente. Para reverter, pare somente o PID conferido pelo caminho exato dessa prévia, preserve a pasta e reabra a instância anterior. Não execute esse procedimento por cima da instalação principal nem troque o boot. Uma migração real requer o backup privado indicado acima.

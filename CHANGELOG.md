@@ -5,6 +5,10 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Registro da validação física parcial da prévia offline do assistente no M8_4G, porta 8772: gesto de painel, foco por seção, disponibilidade declarada de voz e modo Offline conferidos; memória após recarga, exclusão, recusa de ferramenta, execução local autorizada e métricas verificadas. Sem áudio/modelos reais ou mudança de boot; túnel temporário removido e painel deixado no topo, desconectado.
+- Assistente pessoal: perfis de texto NVIDIA, OpenRouter, GroqCloud, Gemini e Ollama; teste explícito sem memória, alternativa local consentida e OpenAI API bloqueada por custo. Codex permanece no terminal.
+- Memória revisável em `memoria.sqlite3` separado, atividades optativas, contexto de uso único, exportação e exclusão; voz com transcrição revisada e síntese pt-BR local declarada pelo navegador.
+- Descoberta UDP optativa e ferramentas de exemplo/rascunho com consentimento único por escopo e prazo. Consulte [contrato operacional](docs/assistente.md).
 - Janela opcional GTK/WebKitGTK para Linux, com comandos locais, arrasto, estado do tablet e atalho reversível do usuário.
 - Pareamento por IPv4 privado, TLS e código conferido nas duas telas. Reconexão durante a sessão ativa e revogação explícita. Demonstração de texto fixo com aprovação temporária e parada no notebook, sem controle de outros aplicativos.
 - Ensaios de janela e de conexão em loopback; prévia `8771` do painel verificada no Chrome do M8_4G sem parear a rede física.
@@ -25,6 +29,8 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Inventário da importação e materiais de arte sem duplicação.
 
 ### Changed
+- Galeria pública de homelab e paisagem regenerada sem credenciais, com banco temporário; validação Chromium de navegação/foco em 800×1280, 533×669, 1280×800 e 320×568, sem novo ensaio físico.
+- Homelab com links internos Modelo, Voz e Memória, foco explícito e escolha de provedor antes do formulário de chave; controles e tela inicial preservados. Pacote Android passa a incluir `memory.py` (cinco arquivos).
 - Homelab responsivo com geometria própria, seção Dispositivos, permissões, alerta de amostra antiga e avatar compacto. A tela inicial continua dedicada à Sagi.
 - `--estado-local` aceita acompanhar qualquer modo, sem mudar provedor nem modo offline do boot.
 - README registra preferência por testes conversacionais via NVIDIA sem prometer gratuidade de produção e preserva imagens e fluxo offline.
@@ -35,6 +41,8 @@ Mudanças notáveis do projeto registradas conforme [Keep a Changelog](https://k
 - Documentada validação física posterior de prévia offline isolada na porta 8767, sem alterar instalação real, banco ou inicializador; limites e reversão registrados.
 
 ### Fixed
+- A página recusa alterações de destinatário durante uma revisão, exibe o consentimento de voz em paisagem e descarta respostas pendentes ao ficar oculta. IDs de perfil com credenciais são recusados. O instalador verifica `memory.py` antes de ativar o boot.
+- Cancelar revisão de voz limpa a transcrição; atalhos da personagem ignoram controles nativos do painel.
 - O painel sugere Lightning e Bolt E4B em vez das opções Nano 30B e Nano 9B descontinuadas no serviço gratuito. O erro NVIDIA HTTP 410 identifica o modelo e orienta a escolha manual sem repetir a pergunta.
 
 ## [0.3.0] - 2026-12-25

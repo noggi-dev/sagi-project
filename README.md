@@ -12,7 +12,7 @@ As capturas abaixo mostram a tela inicial, a abertura do painel por comando e a 
   <a href="docs/imagens/homelab.png"><img src="docs/imagens/homelab.png" width="32%" alt="Painel local aberto com a Sagi compacta no canto"></a>
 </p>
 
-A galeria mostra a página em Chromium, com o painel apontado para um servidor de teste local sem tablet pareado. As leituras do processo são ilustrativas desse ambiente, não do M8_4G. [Painel em paisagem](docs/imagens/paisagem.png) · [Medições no aparelho](docs/hardware.md#prévia-do-homelab-com-notebook).
+As capturas atuais de homelab e paisagem foram geradas em Chromium por servidor temporário loopback, sem credenciais e com banco temporário, sem tablet pareado. As leituras do processo são ilustrativas desse ambiente, não do M8_4G. [Painel em paisagem](docs/imagens/paisagem.png) · [Medições no aparelho](docs/hardware.md#prévia-do-homelab-com-notebook).
 
 ## Sagi também no Linux
 
@@ -21,7 +21,7 @@ A galeria mostra a página em Chromium, com o painel apontado para um servidor d
 A janela opcional do notebook usa o mesmo avatar. Abra **Sagi** no menu do GNOME depois de [instalar o atalho](docs/linux.md#instalar-e-abrir). Arraste para mover, use **Conversar** para comandos locais e para ocultar, mostrar ou encerrar. O tablet continua principal com ou sem o notebook.
 
 1. No notebook, abra **Conversar → Receber tablet** e confira o endereço IPv4 da rede privada.
-2. No tablet, com o servidor iniciado com `--notebook`, deslize para cima ou diga/digite **Sagi, conecta no meu notebook**. Em **Dispositivos**, informe o endereço e toque em **Conectar**.
+2. No tablet, com o servidor iniciado com `--notebook`, deslize para cima ou diga/digite **Sagi, conecta no meu notebook**. Em **Dispositivos**, use **Procurar na rede local** após autorizar o anúncio no notebook, ou informe o IPv4 manualmente; toque em **Conectar** e compare os códigos.
 3. Confira o código completo nas duas telas e confirme em ambas. **Desconectar** pausa; **Esquecer** revoga. O primeiro pareamento não dá acesso a arquivos, tela, teclado, mouse ou microfone. [Guia completo, riscos e limites](docs/linux.md).
 
 
@@ -48,11 +48,15 @@ Abra <http://127.0.0.1:8765/> no mesmo aparelho. Esse modo mantém contador e am
 
 Comandos locais incluem `abrir painel`, `voltar`, `dorme` e `acorda`. Eles não exigem modelo. A voz é opcional: na primeira tentativa, a tela pede consentimento antes de abrir o microfone. O reconhecimento de fala do navegador pode enviar áudio a um serviço externo, mesmo com Ollama local. Se concordar, segure novamente em até 12 segundos. Prefira digitar para manter o áudio no aparelho.
 
-## NVIDIA e privacidade
+## Assistente pessoal e privacidade
 
-Abra a página pelo servidor local, deslize para cima ou pressione `H` e procure **Serviços → Modelo de conversa**. Cole a chave no campo mascarado **Chave de API da NVIDIA** e toque em **Usar nesta sessão**. Não cole a chave no chat. Se preferir evitar a digitação no navegador, use a [variável de ambiente](docs/nvidia.md).
+Os links **Modelo**, **Voz** e **Memória** no topo do homelab levam aos cartões sem sair do painel. O [contrato do assistente](docs/assistente.md) detalha perfis, teste explícito, memória revisável, voz e ferramentas com consentimento único. A voz continua opcional; síntese exige voz pt-BR local declarada pelo navegador. Notas só são anexadas por **Usar uma vez**, com confirmação do destinatário.
 
-Escolha **NVIDIA** e um modelo sugerido ou **Outro ID NVIDIA**. Confira acesso e gratuidade na sua conta antes de marcar a confirmação e tocar em **Aplicar escolha**. A lista é local. Só enviar uma pergunta livre em **Conversar com a Sagi** chama o provedor.
+### NVIDIA
+
+Abra a página pelo servidor local, deslize para cima ou pressione `H` e procure **Modelo → Modelo de conversa**. Cole a chave no campo mascarado **Chave de API da NVIDIA** e toque em **Usar nesta sessão**. Não cole a chave no chat. Se preferir evitar a digitação no navegador, use a [variável de ambiente](docs/nvidia.md).
+
+Escolha **NVIDIA** e um modelo sugerido ou **Outro ID NVIDIA**. Confira acesso e gratuidade na sua conta antes de marcar a confirmação e tocar em **Aplicar escolha**. A lista é local. Aplicar não faz inferência. Enviar pergunta, **Testar modelo ativo** ou pedir uma sugestão de ferramenta usa o provedor escolhido e pode consumir cota, sempre sob ação explícita.
 
 A chave fornecida pelo painel fica na memória do servidor, sem gravação pela Sagi no banco ou no armazenamento do navegador. Recarregar a página mantém a configuração; reiniciar o servidor descarta a chave do painel. Para remover ou trocar a chave com NVIDIA ativa, aplique **Offline** primeiro. A inicialização automática não muda.
 
@@ -75,27 +79,27 @@ Preferimos NVIDIA para testes conversacionais explícitos, sujeitos à conta tri
 | Codex CLI | `python3 sagi.py codex` | Python 3.10+, Codex CLI autenticado, terminal interativo e confirmação de cada envio. |
 | NVIDIA (avaliação interna explícita) | `python3 -I -B sagi.py nvidia --estado-local` | Conta e termos trial confirmados, internet e `NVIDIA_API_KEY` privada no ambiente. |
 
-A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Offline e modelos NVIDIA podem ser escolhidos no painel. Para iniciar ou restaurar OpenRouter, Ollama ou Codex CLI, encerre o processo, inicie o comando correspondente e recarregue a página. OpenRouter, NVIDIA e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. Groq e controle do sistema de outros dispositivos não estão implementados. O pareamento opcional troca apenas presença e pedidos de demonstração limitada. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves em mensagens, commits ou capturas de tela.
+A interface usa HTML, CSS e JavaScript sem etapa de compilação. O servidor usa a biblioteca padrão do Python. Offline, NVIDIA, OpenRouter, GroqCloud, Gemini e Ollama podem ser escolhidos no painel; **Aplicar escolha** confirma a rota, **Salvar perfil** mantém um favorito só no processo. OpenRouter, GroqCloud e Gemini exigem chave no ambiente privado do servidor; NVIDIA também aceita o formulário local. Codex CLI continua exclusivo do terminal interativo. OpenRouter, NVIDIA, GroqCloud, Gemini e Codex CLI enviam perguntas a serviços externos; Ollama usa serviço local na mesma máquina. NVIDIA é opção explícita de avaliação conversacional interna, não padrão offline nem promessa de serviço gratuito em produção; consulte [NVIDIA](docs/nvidia.md) e [privacidade](docs/privacy.md). Não envie segredos. Erros e cotas esgotadas não provocam troca automática de provedor ou fallback. `openrouter/free` não garante disponibilidade, cota ou gratuidade universal. Codex usa sandbox de leitura, que não garante isolamento total do sistema. OpenAI API permanece bloqueada por custo. Não há controle geral do sistema de outros dispositivos. Ferramentas limitam-se ao exemplo sintético e ao rascunho da janela, com autorização de uso único. O pareamento opcional não sincroniza memória nem conversas. O script de início automático continua configurado para modo offline. Alterá-lo para um provedor remoto exige decisão manual autorizada e revisão de privacidade; não é parte desta mudança. Não compartilhe chaves em mensagens, commits ou capturas de tela.
 
 ## Android e uso no tablet
 
 Use o [Termux](https://github.com/termux/termux-app#installation) para executar o servidor no tablet. Instale os complementos **do mesmo canal** e com a mesma assinatura. A configuração testada usa o F-Droid. O [Termux:Boot](https://github.com/termux/termux-boot) é opcional; se o instalar, **abra o Termux:Boot uma vez** para habilitar a inicialização automática.
 
-Para montar o pacote no computador, a partir da raiz do repositório, use diretório temporário novo. O comando grava `index.html`, `sagi.py`, `companion.py` e `tablet.sh` na raiz do ZIP, sem incluir a árvore do repositório:
+Para montar o pacote no computador, a partir da raiz do repositório, use diretório temporário novo. O comando grava `index.html`, `sagi.py`, `companion.py`, `memory.py` e `tablet.sh` na raiz do ZIP, sem incluir a árvore do repositório:
 
 ```bash
-pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
+pasta=$(mktemp -d) && python3 -m zipfile -c "$pasta/sagi-tablet.zip" index.html sagi.py companion.py memory.py scripts/tablet.sh && sha256sum "$pasta/sagi-tablet.zip"
 ```
 
 1. Transfira o ZIP por USB ou por um canal de arquivos confiável. Compare o SHA-256 com o exibido no computador antes de extrair. Nunca extraia sobre uma instalação anterior.
-2. No Termux, execute `pkg install python unzip`. Extraia os quatro arquivos em uma pasta nova dentro de `$HOME` e entre nessa pasta. Consulte o [guia de instalação e reversão](docs/installation.md) para os detalhes da transferência.
+2. No Termux, execute `pkg install python unzip`. Extraia os cinco arquivos em uma pasta nova dentro de `$HOME` e entre nessa pasta. Consulte o [guia de instalação e reversão](docs/installation.md) para os detalhes da transferência.
 3. Para medir bateria e temperatura, instale também o aplicativo [Termux:API](https://f-droid.org/packages/com.termux.api/) e rode `pkg install termux-api` no Termux. Sem o complemento, esses campos ficam indisponíveis.
 4. Se quiser iniciar o servidor após reiniciar o Android, execute `bash tablet.sh ativar`. Esse comando configura o próximo início; não abre o navegador. Para desfazer, execute `bash tablet.sh desativar` na mesma pasta. Isso não encerra o processo atual.
 5. Para iniciar agora, se o servidor estiver parado, execute `python -I -B sagi.py offline --estado-local`. Abra <http://127.0.0.1:8765/> no Chrome. Toque duas vezes para alternar a tela cheia.
 
 ### O que fica salvo
 
-O SQLite privado em `~/.local/share/sagi/estado.sqlite3` guarda o contador de inicializações e até 288 amostras de métricas. Não guarda conversas, gravações ou chaves. O servidor tenta coletar dados a cada cinco minutos, mesmo com o painel fechado. O Android pode suspender o processo; uma lacuna não comprova uma queda.
+O SQLite privado em `~/.local/share/sagi/estado.sqlite3` guarda o contador de inicializações e até 288 amostras de métricas. Não guarda conversas, gravações ou chaves. Notas explícitas e atividades optativas usam o arquivo irmão privado `memoria.sqlite3`; conversas não são gravadas automaticamente. Exportar JSON inclui os registros pessoais e exige cuidado fora da área privada. O servidor tenta coletar dados a cada cinco minutos, mesmo com o painel fechado. O Android pode suspender o processo; uma lacuna não comprova uma queda.
 
 O painel consulta `/metrics` com a sessão local a cada 30 segundos enquanto está visível. **Histórico de serviço** mostra as 12 amostras mais recentes. A memória e o tempo acumulado de CPU são do processo Python, não do tablet inteiro. Sem `--estado-local`, a coleta fica desligada e os dados existentes são preservados.
 

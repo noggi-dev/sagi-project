@@ -19,3 +19,9 @@ Projeto em estágio 0.x; não há promessa de suporte de segurança nem auditori
 ## Presença na rede privada
 
 A escuta TLS do notebook é opcional, limitada a um IPv4 privado selecionado e à porta TCP 8787. Não é o servidor do homelab. Evite redes compartilhadas, redes de convidados e VPNs não confiáveis. Compare os nove dígitos em ambas as telas e recuse pedidos inesperados. Nunca encaminhe essa porta à internet. A comparação humana inicial é obrigatória; não há autoridade de certificação externa nem auditoria independente do protocolo. Um cliente na mesma rede pode tentar ocupar a única conexão disponível. Desconecte localmente em caso de suspeita. Veja [arquitetura, revogação e limites](docs/linux.md) e [privacidade](docs/privacy.md).
+
+## Assistente pessoal
+
+Notas e atividades usam `memoria.sqlite3` privado separado das métricas; exportações JSON contêm dados pessoais. Não há sincronização com o notebook. Conversas só viram notas após revisão explícita. Reconhecimento pode enviar áudio a terceiros mesmo offline; síntese exige voz pt-BR local declarada pelo navegador. Cancelar revisão descarta a transcrição. A confirmação de gratuidade não bloqueia faturamento na conta. OpenAI API permanece bloqueada; nenhuma troca externa ocorre automaticamente.
+
+A descoberta UDP é opcional, não autentica candidatos e não substitui comparação TLS. Ferramentas exigem consentimento único por alvo e escopo, com expiração de 30 s; apenas exemplo sintético e rascunho da janela são permitidos. Não há shell nem controle geral de outros aplicativos. Consulte [operação e reversão](docs/assistente.md) antes de atualizar uma instalação com dados.
