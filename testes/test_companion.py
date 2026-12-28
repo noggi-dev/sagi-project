@@ -55,6 +55,8 @@ class Connection(unittest.TestCase):
         wait(lambda: self.pc.snapshot()['pose'] == 'thinking')
         with self.assertRaises(ValueError):
             self.pad.send_pose('shell')
+        with self.assertRaises(ValueError):
+            self.pad.action({'action':'demo'})
         self.pad.demo()
         wait(lambda: self.pc.snapshot()['demo'] == 'pending')
         self.pc.decide('allow')

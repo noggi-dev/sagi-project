@@ -128,3 +128,45 @@ class Assistant(unittest.TestCase):
         target=self.state.with_name('memoria.sqlite3'); target.symlink_to(self.state)
         self.request('/memory',{'action':'export'},503)
         self.assertTrue(target.is_symlink())
+
+    def test_sandbox_one_shot_and_real_history(self):
+        self.request('/memory',{'action':'logging','enabled':True})
+        action={'action':'propose','tool':'sample'}
+        proposal=self.request('/tools', action)
+        self.assertFalse(self.request('/memory',{'action':'export'})['items'])
+        approval={'action':'allow','ticket':proposal['ticket']}
+        self.request('/tools',{**approval,'path':'/etc'},400)
+        self.request('/tools',{**approval,'action':'deny'})
+        self.request('/tools',approval,409)
+        proposal=self.request('/tools',action)
+        with patch('sagi.elapsed_clock',return_value=10**12):
+            self.request('/tools',dict(approval,ticket=proposal['ticket']),409)
+        proposal=self.request('/tools',action)
+        approved=dict(approval,ticket=proposal['ticket'])
+        self.assertIn('exemplo.txt',self.request('/tools',approved)['result'])
+        self.request('/tools',approved,409)
+        rows=self.request('/memory',{'action':'export'})['items']
+        self.assertEqual([i['result'] for i in rows],['executada','expirada','recusada'])
+        self.assertNotIn('Conteúdo do exemplo',str(rows))
+
+    def test_proposal_cannot_execute_or_grant_remote_access(self):
+        self.request('/settings',{'mode':'groq','model':'test','trial_confirmed':True})
+        body={'action':'suggest','text':'leia o exemplo'}
+        with patch.object(sagi,'post',return_value={'choices':[{'message':{'content':'sample; delete'}}]}):
+            self.request('/tools',body,400)
+        with patch.object(sagi,'post',return_value={'choices':[{'message':{'content':'sample'}}]}):
+            proposal=self.request('/tools',body)
+        self.assertIn('ticket',proposal)
+        self.assertNotIn('result',proposal)
+        self.request('/tools',{'action':'propose','tool':'shell'},400)
+        self.request('/tools',{'action':'propose','tool':'draft'},409)
+
+    def test_revoked_session_cannot_dispatch_old_draft(self):
+        from unittest.mock import Mock
+        peer=Mock(lock=threading.RLock())
+        peer.snapshot.return_value={'state':'connected'}
+        self.api.link=peer
+        offer=self.request('/tools',{'action':'propose','tool':'draft'})
+        peer.channel=object()
+        self.request('/tools',{'action':'allow','ticket':offer['ticket']},409)
+        peer.demo.assert_not_called()

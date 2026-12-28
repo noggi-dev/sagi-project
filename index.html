@@ -103,6 +103,7 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 #speechControls:not([hidden]){position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:7}
 #speechControls button,#sendVoice{padding:10px 14px;min-height:44px;background:#161234;border:1px solid #4afadf;color:#fff;font:600 15px system-ui;border-radius:8px;white-space:nowrap}
 #sendVoice{width:100%}#voice p{font-size:14px}
+#toolPanel{border-top:1px solid #544482;display:grid;gap:10px;margin:14px 0}#toolPanel label{margin-top:12px}#toolResult{color:var(--mint);margin:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body data-sleep-seconds="120">
@@ -131,7 +132,15 @@ h2{margin:0 0 14px;color:var(--mint);font-size:14px}h2:before{content:'// ';colo
 </div>
 <details id="permissions"><summary>Permissões e teste</summary>
 <ul><li>Tela e arquivos: sem acesso</li><li>Mouse e teclado: sem acesso</li><li>Microfone do notebook: sem acesso</li></ul>
-<p id="demoState">Rascunho de teste: sem autorização.</p><button id="demoRequest" hidden>Solicitar demonstração</button></details>
+<p id="demoState">Rascunho de teste: sem autorização.</p><button id="demoRequest" hidden>Solicitar demonstração</button>
+<div id="toolPanel" hidden>
+<p>Ferramentas de teste · sem acesso a arquivos pessoais</p>
+<button id="sampleTool">Ver proposta de leitura local</button>
+<label for="toolText">Ou pedir uma sugestão ao modelo ativo</label><input id="toolText" autocomplete="off" maxlength="240" placeholder="Ex.: ler o exemplo local">
+<button id="suggestTool">Sugerir ação</button>
+<p id="toolResult" role="status">Sem autorização ativa.</p>
+<div class="actions" id="toolConsent" hidden><button class="primary" id="approveTool">Permitir uma vez</button><button id="denyTool">Recusar</button></div>
+</div></details>
 </section>
 <section id="settings" class="tile" hidden aria-labelledby="settingsTitle">
 <h2 id="settingsTitle">Modelo de conversa</h2>
@@ -542,7 +551,41 @@ $('linkForm').addEventListener('submit',e=>{e.preventDefault();device('connect',
 $('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').textContent}));
 $('disconnect').addEventListener('click',()=>device('disconnect'));
 $('forget').addEventListener('click',()=>{if(window.confirm('Esquecer o notebook e exigir novo pareamento?'))device('forget')});
-$('demoRequest').addEventListener('click',()=>device('demo'));
+$('demoRequest').addEventListener('click',()=>toolAction({action:'propose',tool:'draft'}));
+let activeTicket='',toolExpiry,toolWaiting=false;
+function clearTool(){
+ clearTimeout(toolExpiry);activeTicket='';$('toolConsent').hidden=true;
+}
+async function toolAction(body){
+ if(toolWaiting||!settingsEnabled||!lab||document.hidden)return;
+ clearTool();toolWaiting=true;
+ $('toolResult').textContent='Consultando…';
+ const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),body.action==='suggest'?95000:7000);
+ try{
+  const data=await localRequest('/tools',body,ctrl.signal);
+  if(!lab||document.hidden)return;
+  if(data.ticket){
+   activeTicket=data.ticket;
+   $('toolResult').textContent='Proposta · '+data.device+' · '+data.scope+' Aprovação única em até 30 s.';
+   $('toolConsent').hidden=false;
+   toolExpiry=setTimeout(()=>{clearTool();$('toolResult').textContent='Pedido expirado. Nenhuma autorização ativa.'},30000);
+  }else{
+   $('toolResult').textContent=data.result;
+   if(body.action==='allow'){joy=now()+950;device()}
+  }
+  if(memoryEnabled)memoryAction();
+ }catch(e){$('toolResult').textContent=e.message+' Confira antes de repetir.'}
+ finally{clearTimeout(timeout);toolWaiting=false}
+}
+$('sampleTool').addEventListener('click',()=>toolAction({action:'propose',tool:'sample'}));
+$('suggestTool').addEventListener('click',()=>{
+ const text=$('toolText').value.trim();
+ if(!catalog[activeMode]){$('toolResult').textContent='Aplique primeiro um modelo para sugestões ou use o exemplo offline.';return}
+ if(text&&window.confirm('Enviar somente este pedido a '+activeBackend+' para sugerir uma ação? Pode consumir cota.'))toolAction({action:'suggest',text});
+});
+$('approveTool').addEventListener('click',()=>toolAction({action:'allow',ticket:activeTicket}));
+$('denyTool').addEventListener('click',()=>toolAction({action:'deny',ticket:activeTicket}));
+
 $('devices').addEventListener('keydown',event=>event.stopPropagation());
 
 function stopSettings(){$('nvidiaKey').value='';settingsSerial++;if(settingsRequest)settingsRequest.abort();settingsRequest=null;settingsBusy=false;$('settingsApply').disabled=false}
@@ -710,6 +753,7 @@ $('settings').addEventListener('pointerdown',event=>event.stopPropagation());
 $('settings').addEventListener('pointerup',event=>event.stopPropagation());
 $('settings').addEventListener('keydown',event=>event.stopPropagation());
 function scene(open,search=false){
+ if(!open){clearTool();$('toolResult').textContent='Sem autorização ativa.'}
  lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
@@ -840,6 +884,7 @@ $('memory').addEventListener('keydown',e=>e.stopPropagation());
 
 const backend=''; // SAGI_PROVIDER
 const settingsEnabled=false; // SAGI_SETTINGS
+$('toolPanel').hidden=!settingsEnabled;
 if(!settingsEnabled){$('settings').hidden=false;$('settingsForm').hidden=true;$('settingsActive').textContent='Arquivo offline: abra esta página pelo servidor local para ver e alterar o modelo.'}
 let activeBackend=backend;
 let settingsRequest=null, settingsSerial=0, settingsBusy=false;
@@ -1005,7 +1050,7 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ if(document.hidden){clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
  else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};

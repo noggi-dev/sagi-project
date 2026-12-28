@@ -159,6 +159,7 @@ class Link:
         self.changed = threading.Event()
         self.address = self.pair['address'] if self.pair else ''
         self.state = 'disconnected'
+        self.on_trial = None
         self.lookup = threading.Lock()
         self.announce_until = 0
         self.reset_session()
@@ -282,11 +283,8 @@ class Link:
             self.approve(body['code'])
         elif action == 'pose' and set(body) == {'action','pose'}:
             self.send_pose(body['pose'])
-        elif action in ('disconnect','forget','demo') and len(body)==1:
-            if action == 'demo':
-                self.demo()
-            else:
-                self.stop(action == 'forget')
+        elif action in ('disconnect','forget') and len(body)==1:
+            self.stop(action == 'forget')
         else:
             raise ValueError()
         return self.snapshot()
@@ -449,6 +447,9 @@ class Link:
                 with self.lock:
                     if self.halt.is_set():
                         return
+                    changed = self.trial.state != value
                     self.trial.state = value
+                if changed and self.on_trial and value!='idle':
+                    self.on_trial(value)
                 self.changed.wait(.6 if value in ('pending','running') else 3)
                 self.changed.clear()

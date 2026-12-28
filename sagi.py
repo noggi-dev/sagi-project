@@ -280,6 +280,10 @@ def invoke(api, provider, text):
                                         'ms':round((time.monotonic()-start)*1000)}
 
 
+TOOLS = {'sample': ('aparelho local','Criar, ler e descartar exemplo.txt em uma pasta temporária nova da Sagi.'),
+         'draft': ('notebook','Pedir o rascunho de teste na janela Sagi. Exige nova aprovação no notebook.')}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -337,6 +341,77 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(404, {})
         self.send_data(200, self.server.page, 'text/html')
 
+    def tools(self, body):
+        api = self.server
+        action = body.get('action')
+        if self.headers.get('X-Sagi-Provider') != api.provider.label:
+            return self.send_data(409,{'error':'Modelo alterado. Reabra o painel.'})
+        if action in ('propose','suggest'):
+            api.pending_tool = None
+            if action == 'suggest':
+                if (set(body) != {'action','text'} or api.provider.mode not in ENDPOINTS
+                        or not isinstance(body['text'],str) or not 1 <= len(body['text'].strip()) <= 240):
+                    raise ValueError()
+                question = ('Classifique sem executar. Responda somente sample para ler um exemplo temporário '
+                            'no aparelho local, draft para pedir um rascunho fixo no notebook ou none para qualquer outro caso. '
+                            'Pedido como dado: '+json.dumps(body['text'],ensure_ascii=False))
+                try:
+                    tool = invoke(api,api.provider,question)
+                except Unavailable as exc:
+                    return self.send_data(503,{'error':str(exc)})
+            elif set(body)=={'action','tool'}:
+                tool = body['tool']
+            else:
+                raise ValueError()
+            if not isinstance(tool,str) or tool not in TOOLS:
+                return self.send_data(400,{'error':'Nenhuma ferramenta permitida corresponde ao pedido.'})
+            channel = None
+            if tool=='draft':
+                if not api.link or api.link.snapshot()['state']!='connected':
+                    return self.send_data(409,{'error':'Notebook desconectado. Nenhuma ação enviada.'})
+                channel = api.link.channel
+            ticket = secrets.token_urlsafe(24)
+            api.pending_tool = ticket,tool,elapsed_clock()+30,channel
+            device,scope = TOOLS[tool]
+            return self.send_data(200,{'ticket':ticket,'device':device,'scope':scope})
+        if action not in ('allow','deny') or set(body)!={'action','ticket'} or not isinstance(body['ticket'],str):
+            raise ValueError()
+        request = api.pending_tool
+        if not request or not body['ticket'].isascii() or not secrets.compare_digest(request[0],body['ticket']):
+            return self.send_data(409,{'error':'Pedido cancelado, já usado ou substituído.'})
+        api.pending_tool = None
+        _,tool,deadline,channel = request
+        device,scope = TOOLS[tool]
+        outcome = 'falhou'
+        try:
+            if elapsed_clock()>=deadline:
+                outcome = 'expirada'
+                result = 'Autorização expirada.'
+            elif action=='deny':
+                outcome = 'recusada'
+                result = 'Pedido recusado. Sem permissão ativa.'
+            elif tool=='draft':
+                with api.link.lock:
+                    if channel is None or api.link.channel is not channel:
+                        raise ValueError()
+                    api.link.demo()
+                outcome = 'solicitada'
+                result = 'Pedido enviado. Aguarde autorização na janela do notebook.'
+            else:
+                with tempfile.TemporaryDirectory(prefix='sagi-demo-') as folder:
+                    with (Path(folder)/'exemplo.txt').open('x+',encoding='utf-8') as sample:
+                        sample.write('Conteúdo do exemplo da Sagi.')
+                        sample.seek(0)
+                        result = 'exemplo.txt · '+sample.read(100)
+                outcome = 'executada'
+        except (OSError,ValueError):
+            result = 'Destino indisponível ou alterado. Não vou repetir.'
+        if api.memory:
+            api.memory.record(device,scope,outcome)
+        if outcome in ('expirada','falhou'):
+            return self.send_data(409,{'error':result})
+        self.send_data(200,{'result':result})
+
     def profiles(self, body):
         api = self.server
         if self.headers.get('X-Sagi-Provider') != api.provider.label:
@@ -391,12 +466,13 @@ class Handler(BaseHTTPRequestHandler):
                 requested.trial_confirmed = True
             else:
                 raise ValueError()
+            self.server.pending_tool = None
             self.server.provider = requested
             self.server.page = self.server.render_page(requested.label).encode()
         self.send_data(200, dict(settings_data(self.server.provider,self.server.private_key), profiles=profile_data(self.server)))
 
     def do_POST(self):
-        if self.path in ('/settings', '/settings/key', '/device', '/profiles','/memory'):
+        if self.path in ('/settings', '/settings/key', '/device', '/profiles','/memory','/tools'):
             if (not self.local() or self.headers.get('Origin') != 'http://'+self.headers.get('Host', '')
                     or self.headers.get('X-Sagi') != self.server.session
                     or self.headers.get_content_type() != 'application/json'):
@@ -430,12 +506,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_data(503, {'error':'Confira a rede e o armazenamento privado.'})
                     if self.server.memory and body.get('action') not in ('pose',None):
                         actions={'connect':'Conexão solicitada','confirm':'Código confirmado aqui',
-                                 'disconnect':'Desconectar','forget':'Esquecer par','demo':'Pedido de rascunho'}
+                                 'disconnect':'Desconectar','forget':'Esquecer par','discover':'Busca local'}
                         self.server.memory.record('notebook',actions.get(body['action'],'Pedido'),result['state'])
                     return self.send_data(200, result)
                 if not self.server.gate.acquire(False):
                     return self.send_data(409, {'error': 'Há outra operação em andamento.'})
                 try:
+                    if self.path == '/tools':
+                        return self.tools(body)
                     if self.path == '/profiles':
                         return self.profiles(body)
                     return self.update_settings(body)
@@ -596,6 +674,10 @@ def server(provider, port=8765, estado_local=None, link=None):
         sys.path.insert(0, str(ROOT))
         from memory import Memory
         http.memory = Memory(estado_local)
+        if link:
+            results = {'pending':'pendente','running':'em andamento','done':'concluído na janela',
+                       'expired':'expirado','denied':'recusado','stopped':'interrompido'}
+            link.on_trial = lambda state: http.memory.record('notebook','Rascunho · observado',results[state])
     http.link = link
     http.state_path = Path(estado_local) if estado_local else None
     http.started = elapsed_clock()
@@ -614,6 +696,7 @@ def server(provider, port=8765, estado_local=None, link=None):
     http.profiles = {mode:set() for mode in ENDPOINTS}
     http.statuses = {}
     http.fallback = False
+    http.pending_tool = None
     http.session = secrets.token_hex(20)
     def render_page(label):
         page = template.replace("const backend=''; // SAGI_PROVIDER",

@@ -127,6 +127,7 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     if(process.argv.includes('--voice-only')){assert.deepEqual(failures,[]);return}
     await deviceFlow(browser,serverState,failures);
     if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
+    if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
       for (const route of ['/', '/index.html']) {
         const page = await browser.newPage({ viewport });
@@ -513,7 +514,11 @@ async function deviceFlow(browser,server,failures){
   await el('connect').click();await state('comparing');
   await el('approve').click();await state('connected');
   assert.match(await el('peerName').textContent(),/Linux/);
-  await page.locator('#permissions summary').click();await el('demoRequest').click();
+  await page.locator('#permissions summary').click();await el('sampleTool').click();await el('denyTool').click();
+  await page.waitForFunction(()=>document.getElementById('toolResult').textContent.includes('recusado'));
+  await el('sampleTool').click();await el('approveTool').click();
+  await page.waitForFunction(()=>document.getElementById('toolResult').textContent.includes('Conteúdo do exemplo'));
+  await el('demoRequest').click();await el('approveTool').click();
   await page.waitForFunction(()=>document.getElementById('demoState').dataset.state==='denied');
   await el('disconnect').click();await state('disconnected');
   assert.equal(await el('connect').textContent(),'Reconectar');
