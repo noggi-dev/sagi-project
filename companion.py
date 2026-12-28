@@ -1,6 +1,7 @@
 """Canal opcional de presença. Não transporta conteúdo da conversa ou chaves de API."""
 import hashlib
 import ipaddress
+import inspect
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 
 PORT = 8787
 GROUP = ('239.255.83.71',8788)
@@ -21,6 +23,57 @@ PAIR_SECONDS = 90
 POSES = ('idle', 'listening', 'thinking', 'responding', 'sleep', 'happy', 'surprised', 'curious')
 NETWORKS = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 DRAFT = 'Olá, Sagi! Este rascunho existe só nesta janela.'
+TOOLS = ('draft', 'browser', 'search', 'editor', 'calculator')
+STATES = ('idle', 'pending', 'denied', 'running', 'expired', 'stopped', 'done', 'dispatched', 'failed')
+MAX_ENVELOPE = 1024
+
+
+def printable(value):
+    return (isinstance(value, str) and all(
+        char.isprintable() and unicodedata.category(char)[0] != 'C'
+        and ord(char) not in (0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180f, 0x2800, 0x3164, 0xffa0)
+        and not 0x180b <= ord(char) <= 0x180d
+        and not 0xfe00 <= ord(char) <= 0xfe0f
+        and not 0xe0100 <= ord(char) <= 0xe01ef for char in value))
+
+
+def check_action(tool, query):
+    if not isinstance(tool, str) or tool not in TOOLS or not isinstance(query, str):
+        raise ValueError('Ação inválida.')
+    if tool != 'search':
+        if query != '':
+            raise ValueError('Ação sem argumentos.')
+    elif (not 1 <= len(query) <= 160 or not printable(query)
+          or query != query.strip() or len(query.encode('utf-8')) > 320):
+        raise ValueError('Termo inválido.')
+
+
+def check_strings(value):
+    if isinstance(value, str):
+        if not printable(value):
+            raise ValueError('Envelope inválido.')
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError('Envelope inválido.')
+            check_strings(key)
+            check_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            check_strings(item)
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Campo duplicado.')
+        result[key] = value
+    return result
+
+
+def invalid_constant(value):
+    raise ValueError('Constante inválida.')
 
 
 def private_address(value):
@@ -118,16 +171,29 @@ def tls_context(folder, desktop):
 
 
 def send(stream, message):
-    stream.write(json.dumps(message).encode()+b'\n')
+    if not isinstance(message, dict):
+        raise ValueError('Envelope inválido.')
+    check_strings(message)
+    data = json.dumps(message, ensure_ascii=False, allow_nan=False).encode('utf-8')+b'\n'
+    if len(data) > MAX_ENVELOPE:
+        raise ValueError('Envelope muito grande.')
+    # Arquivos de socket sem buffer podem aceitar apenas parte do envelope.
+    offset = 0
+    while offset < len(data):
+        count = stream.write(data[offset:])
+        if not isinstance(count, int) or count <= 0:
+            raise ConnectionError()
+        offset += count
 
 
 def receive(stream):
-    data = stream.readline(1024)
-    if not data.endswith(b'\n'):
-        raise ConnectionError()
-    result = json.loads(data)
+    data = stream.readline(MAX_ENVELOPE+1)
+    if len(data) > MAX_ENVELOPE or not data.endswith(b'\n'):
+        raise ValueError('Envelope incompleto ou muito grande.')
+    result = json.loads(data, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
     if not isinstance(result, dict):
-        raise ValueError()
+        raise ValueError('Envelope inválido.')
+    check_strings(result)
     return result
 
 
@@ -160,29 +226,72 @@ class Link:
         self.address = self.pair['address'] if self.pair else ''
         self.state = 'disconnected'
         self.on_trial = None
+        self.launch = None
         self.lookup = threading.Lock()
         self.announce_until = 0
         self.reset_session()
 
-    def reset_session(self):
+    def reset_session(self, preserve=False):
+        if preserve and self.trial.state in ('pending', 'running'):
+            self.transition('stopped' if self.tool == 'draft' else 'failed')
         self.code = ''
         self.approved = False
         self.deadline = 0
         self.pose = 'idle'
         self.pose_until = 0
-        self.trial = Trial()
+        if not preserve:
+            self.trial = Trial()
+            self.tool = 'draft'
+        self.query = ''
+        self.request_id = secrets.token_hex(16)
+        self.wire_id = ''
+        self.seen_requests = set()
+        self.extended = False
         self.demo_requested = False
+        self.executing = False
+
+    def transition(self, state):
+        if self.trial.state == state:
+            return
+        self.trial.state = state
+        if state != 'pending':
+            self.query = ''
+        if self.on_trial and state != 'idle':
+            try:
+                callback = self.on_trial
+                try:
+                    inspect.signature(callback).bind(state, self.tool)
+                except TypeError:
+                    if self.tool == 'draft' and state not in ('failed', 'dispatched'):
+                        callback(state)
+                else:
+                    callback(state, self.tool)
+            except Exception:
+                # Falha do histórico não concede autorização nem repete execução.
+                pass
+        self.changed.set()
+
+    def tick(self):
+        previous = self.trial.state
+        self.trial.tick()
+        current = self.trial.state
+        self.trial.state = previous
+        self.transition(current)
 
     def snapshot(self):
         with self.lock:
             if self.desktop:
-                self.trial.tick()
+                self.tick()
             if self.pose_until < time.monotonic():
                 self.pose = 'idle'
-            return {'state': self.state, 'paired': bool(self.pair), 'address': self.address,
-                    'name': ('Tablet Sagi' if self.desktop else 'Sagi · Notebook Linux') if self.pair else '',
-                    'code': self.code, 'confirmed': self.approved, 'pose': self.pose,
-                    'demo': self.trial.state, 'started': self.trial.started}
+            result = {'state': self.state, 'paired': bool(self.pair), 'address': self.address,
+                      'name': ('Tablet Sagi' if self.desktop else 'Sagi · Notebook Linux') if self.pair else '',
+                      'code': self.code, 'confirmed': self.approved, 'pose': self.pose,
+                      'demo': self.trial.state, 'started': self.trial.started,
+                      'tool': self.tool, 'request_id': self.request_id}
+            if self.desktop and self.trial.state == 'pending':
+                result['query'] = self.query
+            return result
 
     def save(self, pin, token):
         record = {'address': self.address, 'pin': pin, 'token': token}
@@ -227,7 +336,7 @@ class Link:
                 except OSError:
                     pass
             self.state = 'disconnected'
-            self.reset_session()
+            self.reset_session(preserve=True)
             if forget:
                 self.record.unlink(missing_ok=True)
                 self.pair = None
@@ -246,18 +355,54 @@ class Link:
             self.approved = True
             self.changed.set()
 
-    def demo(self):
+    def demo(self, tool='draft', query=''):
+        check_action(tool, query)
         with self.lock:
             if self.desktop or self.state != 'connected' or self.demo_requested or self.trial.state in ('pending','running'):
                 raise ValueError()
+            self.tool, self.query = tool, query
+            self.request_id = secrets.token_hex(16)
+            self.wire_id = self.request_id
+            self.extended = self.extended or tool != 'draft'
             self.demo_requested = True
-            self.changed.set()
+            self.transition('pending')
 
-    def decide(self, action):
+    def decide(self, action, request_id=None):
         with self.lock:
-            if not self.desktop or self.state != 'connected':
+            if (not self.desktop or self.state != 'connected' or self.halt.is_set()
+                    or threading.current_thread() is self.worker):
                 raise ValueError()
-            self.trial.decide(action)
+            self.tick()
+            if ((self.tool != 'draft' or request_id is not None)
+                    and (not isinstance(request_id, str) or request_id != self.request_id)):
+                raise ValueError('Pedido desatualizado.')
+            if self.tool == 'draft':
+                previous = self.trial.state
+                self.trial.decide(action)
+                current = self.trial.state
+                self.trial.state = previous
+                self.transition(current)
+                return
+            if self.trial.state != 'pending' or self.executing or action not in ('allow', 'deny'):
+                raise ValueError('Pedido inativo.')
+            if action == 'deny':
+                self.transition('denied')
+                return
+            tool, query = self.tool, self.query
+            check_action(tool, query)
+            identifier = self.request_id
+            # Consome antes do callback, inclusive se ele falhar ou tentar reentrar.
+            self.executing = True
+            try:
+                dispatched = callable(self.launch) and self.launch(tool, query) is True
+            except Exception:
+                dispatched = False
+            self.executing = False
+            if (dispatched and self.state == 'connected' and not self.halt.is_set()
+                    and self.request_id == identifier):
+                self.transition('dispatched')
+            elif self.request_id == identifier:
+                self.transition('failed')
 
     def send_pose(self, pose):
         with self.lock:
@@ -328,6 +473,7 @@ class Link:
                             if halt.is_set():
                                 return
                             self.announce_until = 0
+                            self.reset_session()
                             self.state = 'connected'
                             self.code = ''
                             self.approved = False
@@ -342,7 +488,7 @@ class Link:
                         self.state = 'disconnected'
                     elif self.state != 'listening':
                         refused = self.state in ('comparing', 'rejected')
-                        self.reset_session()
+                        self.reset_session(preserve=True)
                         if self.desktop:
                             self.state = 'listening'
                         elif refused or not self.pair:
@@ -361,19 +507,20 @@ class Link:
         if self.desktop:
             hello = receive(stream)
             if pair or 'token' in hello:
-                match = pair and isinstance(hello.get('token'),str) and secrets.compare_digest(pair['token'],hello['token'])
+                match = pair and set(hello) == {'token'} and isinstance(hello.get('token'),str) and secrets.compare_digest(pair['token'],hello['token'])
                 send(stream, {'accepted': bool(match)})
                 if not match:
                     raise ValueError()
                 return
-            if hello != {'pair': True}:
+            if set(hello) != {'pair'} or hello['pair'] is not True:
                 raise ValueError()
         elif pair:
             if not secrets.compare_digest(pin, pair['pin']):
                 self.state = 'rejected'
                 raise ValueError()
             send(stream, {'token': pair['token']})
-            if receive(stream) != {'accepted': True}:
+            accepted = receive(stream)
+            if set(accepted) != {'accepted'} or accepted['accepted'] is not True:
                 self.state = 'rejected'
                 raise ValueError()
             return
@@ -389,7 +536,9 @@ class Link:
         while time.monotonic() < self.deadline and not self.halt.is_set():
             if self.desktop:
                 data = receive(stream)
-                if data.get('approved') is True and self.approved:
+                if set(data) != {'approved'} or type(data['approved']) is not bool:
+                    raise ValueError()
+                if data['approved'] and self.approved:
                     with self.lock:
                         if self.halt.is_set() or time.monotonic() >= self.deadline:
                             raise ValueError()
@@ -405,11 +554,11 @@ class Link:
                     with self.lock:
                         if self.halt.is_set() or not self.approved or time.monotonic() >= self.deadline:
                             raise ValueError()
-                        if not isinstance(data['token'],str) or not re.fullmatch('[A-Za-z0-9_-]{43}',data['token']):
+                        if set(data) != {'token'} or not isinstance(data['token'],str) or not re.fullmatch('[A-Za-z0-9_-]{43}',data['token']):
                             raise ValueError()
                         self.save(pin, data['token'])
                     return
-                if data != {'waiting': True}:
+                if set(data) != {'waiting'} or data['waiting'] is not True:
                     self.state = 'rejected'
                     raise ValueError()
                 self.changed.wait(.45)
@@ -420,36 +569,74 @@ class Link:
         while not self.halt.is_set():
             if self.desktop:
                 data = receive(stream)
-                if data.get('pose') not in POSES or set(data) != {'pose', 'demo'}:
-                    raise ValueError()
+                if set(data) != {'pose', 'demo'} or not isinstance(data['pose'], str) or data['pose'] not in POSES:
+                    raise ValueError('Envelope inválido.')
+                request = data['demo']
+                if type(request) is not bool:
+                    if not isinstance(request, dict) or set(request) != {'tool', 'query', 'request_id'}:
+                        raise ValueError('Pedido inválido.')
+                    check_action(request['tool'], request['query'])
+                    if (not isinstance(request['request_id'], str)
+                            or not re.fullmatch('[a-f0-9]{32}', request['request_id'])):
+                        raise ValueError('Pedido inválido.')
                 with self.lock:
                     if self.halt.is_set():
                         return
+                    if request is not False:
+                        if (self.trial.state in ('pending', 'running')
+                                or len(self.seen_requests) >= 256):
+                            raise ValueError('Pedido ativo ou limite da sessão.')
+                        if isinstance(request, dict):
+                            if request['request_id'] in self.seen_requests:
+                                raise ValueError('Pedido repetido.')
+                            self.seen_requests.add(request['request_id'])
+                            self.extended = True
+                            self.wire_id = request['request_id']
+                            self.tool, self.query = request['tool'], request['query']
+                        else:
+                            if self.extended:
+                                raise ValueError('Versão incompatível.')
+                            self.tool, self.query = 'draft', ''
+                        self.request_id = secrets.token_hex(16)
+                        previous = self.trial.state
+                        self.trial.request()
+                        self.trial.state = previous
+                        self.transition('pending')
                     self.pose = data['pose']
                     self.pose_until = time.monotonic()+7
-                    if data['demo'] is True:
-                        self.trial.request()
-                    self.trial.tick()
-                    result = self.trial.state
-                send(stream, {'demo': result})
+                    self.tick()
+                    result = {'demo': self.trial.state}
+                    if self.extended:
+                        result.update(tool=self.tool, request_id=self.wire_id)
+                send(stream, result)
             else:
                 with self.lock:
                     if self.halt.is_set():
                         return
                     state = self.snapshot()
-                    message = {'pose': state['pose'], 'demo': self.demo_requested}
+                    request = self.demo_requested
+                    if request and self.extended:
+                        request = {'tool': self.tool, 'query': self.query, 'request_id': self.wire_id}
+                    message = {'pose': state['pose'], 'demo': request}
+                    expected_tool, expected_id = self.tool, self.wire_id
+                    expected_extended, local_id = self.extended, self.request_id
+                    # Nunca repetir um envelope cujo envio possa ter ocorrido.
                     self.demo_requested = False
                 send(stream, message)
                 data = receive(stream)
-                value = data.get('demo')
-                if value not in ('idle','pending','denied','running','expired','stopped','done'):
-                    raise ValueError()
                 with self.lock:
                     if self.halt.is_set():
                         return
-                    changed = self.trial.state != value
-                    self.trial.state = value
-                if changed and self.on_trial and value!='idle':
-                    self.on_trial(value)
+                    value = data.get('demo')
+                    fields = {'demo', 'tool', 'request_id'} if expected_extended else {'demo'}
+                    if (set(data) != fields or not isinstance(value, str) or value not in STATES
+                            or (expected_extended and (data['tool'] != expected_tool or data['request_id'] != expected_id))
+                            or (expected_tool != 'draft' and value in ('idle', 'running', 'done', 'stopped'))
+                            or (expected_tool == 'draft' and value == 'dispatched')
+                            or (state['demo'] == 'pending' and value == 'idle')):
+                        self.state = 'rejected'
+                        raise ValueError('Versão ou resposta incompatível.')
+                    if self.request_id == local_id:
+                        self.transition(value)
                 self.changed.wait(.6 if value in ('pending','running') else 3)
                 self.changed.clear()
