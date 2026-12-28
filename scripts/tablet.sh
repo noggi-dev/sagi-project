@@ -13,8 +13,11 @@ case "$home" in "$termux_home"|"$termux_home"/*) ;; *) fail 'HOME não está aba
 root=$(cd -P -- "$(dirname -- "$0")" && pwd) || fail 'Pasta Sagi inválida.'
 case "$root" in "$home"/*) ;; *) fail 'Sagi deve ficar abaixo do HOME privado.' ;; esac
 case "$root" in *[!a-zA-Z0-9_./-]*) fail 'Caminho Sagi contém caracteres não permitidos.' ;; esac
-[ -f "$root/index.html" ] && [ ! -L "$root/index.html" ] || fail 'index.html deve ser arquivo regular, sem link.'
-[ -f "$root/sagi.py" ] && [ ! -L "$root/sagi.py" ] || fail 'sagi.py deve ser arquivo regular, sem link.'
+if [ "$command" = ativar ]; then
+    for source in index.html sagi.py memory.py; do
+        [ -f "$root/$source" ] && [ ! -L "$root/$source" ] || fail "$source deve ser arquivo regular, sem link."
+    done
+fi
 termux="$home/.termux"
 boot="$termux/boot"
 if [ -e "$termux" ] || [ -L "$termux" ]; then

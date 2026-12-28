@@ -27,6 +27,7 @@ class HomelabTests(unittest.TestCase):
             private.mkdir(parents=True)
             (private / "index.html").write_text("page")
             (private / "sagi.py").write_text("# local")
+            (private / "memory.py").write_text("# local memory")
             script = private / "tablet.sh"
             script.write_bytes(TABLET.read_bytes())
             env = {"HOME": str(home), "PREFIX": str(base / "usr"), "PATH": "/usr/bin:/bin"}
@@ -41,6 +42,7 @@ class HomelabTests(unittest.TestCase):
             duplicate = subprocess.run(["bash", str(script), "ativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
             self.assertEqual(foreign.read_text(), "keep me\n")
+            (private / "memory.py").unlink()
             disabled = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertEqual(disabled.returncode, 0, disabled.stderr)
             self.assertFalse(installed.exists())
@@ -52,6 +54,7 @@ class HomelabTests(unittest.TestCase):
             self.assertIn("já desativado", repeated.stdout)
             self.assertEqual(saved.read_text(), saved_content)
             self.assertEqual(foreign.read_text(), "keep me\n")
+            (private / "memory.py").write_text("# local memory")
             installed.write_text("foreign boot data\n")
             import shlex
             restore = shlex.split(disabled.stdout.split('restaure com ', 1)[1])
@@ -62,6 +65,34 @@ class HomelabTests(unittest.TestCase):
             refused = subprocess.run(["bash", str(script), "desativar"], env={**os.environ, **env}, text=True, capture_output=True)
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(installed.read_text(), "foreign boot data\n")
+
+    def test_tablet_activation_refuses_missing_symlinked_or_irregular_sources(self):
+        for name in ("index.html", "sagi.py", "memory.py"):
+            for kind in ("missing", "symlink", "directory"):
+                with self.subTest(name=name, kind=kind), tempfile.TemporaryDirectory() as tmp:
+                    base = pathlib.Path(tmp) / "data/data/com.termux/files"
+                    home = base / "home"
+                    private = home / "sagi"
+                    private.mkdir(parents=True)
+                    for filename in ("index.html", "sagi.py", "memory.py"):
+                        (private / filename).write_text("local")
+                    script = private / "tablet.sh"
+                    script.write_bytes(TABLET.read_bytes())
+                    source = private / name
+                    source.unlink()
+                    if kind == "symlink":
+                        target = private / "source"
+                        target.write_text("preserve\n")
+                        source.symlink_to(target)
+                    elif kind == "directory":
+                        source.mkdir()
+                    result = self.run_script("ativar", home, {"PREFIX": str(base / "usr")}, source=script)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{name} deve ser arquivo regular, sem link.", result.stderr)
+                    self.assertFalse((home / ".termux").exists())
+                    if kind == "symlink":
+                        self.assertTrue(source.is_symlink())
+                        self.assertEqual(target.read_text(), "preserve\n")
 
     def test_verify_ignores_malicious_sqlite_module_in_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
