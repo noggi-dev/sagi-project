@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '..');
 const playwrightPath = process.env.PLAYWRIGHT_PATH;
@@ -121,6 +122,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   const failures = [];
   const observe = (page, label) => page.on('pageerror', error => failures.push(`${label}: ${error.message}`));
   try {
+    if(process.argv.includes('--actions-only')){await actionsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
+    await actionsFlow(browser,serverState,failures);
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     if(process.argv.includes('--memory-only')){await memoryFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     const voiceServer=await startServer();
@@ -680,4 +683,151 @@ async function voiceFlow(browser,server,failures){
  await p.locator('#settingsMode').selectOption('offline');await p.locator('#settingsApply').click();
  await p.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Modo offline aplicado'));
  await p.close();console.log('PASS: navegação por clique/teclado em quatro tamanhos, avatar sem overflow, cancelamento limpa transcrição, reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede, permissão, aviso paisagem, destinatário fixo, 409 entre abas e cancelamento oculto sem retry.');
+}
+
+async function actionsFlow(browser,server,failures){
+ const initialCalls=inferenceCount();
+ for(const mobile of [false,true]){
+  const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1366,height:900},isMobile:mobile,hasTouch:mobile});
+  const external=[],requests=[],history=[],dialogs=[];
+  let historyFailure=false,accept=true,failNavigation=false;
+  const origin=`http://127.0.0.1:${server.port}`;
+  await context.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin!==origin&&url.protocol!=='file:'){
+    external.push({url:request.url(),headers:request.headers()});
+    if(failNavigation)return route.abort('internetdisconnected');
+    return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Destino sintético</title>'});
+   }
+   if(request.method()==='POST'){
+    const body=request.postDataJSON();requests.push({path:url.pathname,body});
+    if(url.pathname==='/memory'&&body.action==='browser'){
+     history.push(body);
+     if(historyFailure)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Falha sintética'})});
+    }
+   }
+   return route.continue();
+  });
+  await context.addInitScript(()=>{
+   window.SpeechRecognition=class{
+    start(){window.actionRecognition=this;this.onstart?.()}
+    abort(){this.onend?.()}
+   };
+  });
+  const page=await context.newPage();page.setDefaultTimeout(6000);
+  page.on('pageerror',error=>failures.push(error.message));
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await (accept?dialog.accept():dialog.dismiss())});
+  const caption=()=>page.locator('#caption').textContent();
+  const memory=body=>page.evaluate(value=>localRequest('/memory',value),body);
+  let initialNotes=[],initialLogging=false;
+  const submit=async text=>{
+   await page.locator('#sprite').focus();await page.keyboard.press('/');
+   await page.locator('#question').fill(text);await page.locator('#question').press('Enter');
+  };
+  const open=async(text,url)=>{
+   const count=dialogs.length,before=external.length;
+   const recorded=page.url().startsWith(origin)?page.waitForResponse(r=>r.url()===origin+'/memory'&&r.request().postDataJSON()?.action==='browser'):null;
+   const popupEvent=page.waitForEvent('popup');await submit(text);const popup=await popupEvent;
+   await popup.waitForURL(url);await popup.waitForLoadState('domcontentloaded');
+   if(recorded)await recorded;
+   assert.equal(dialogs.length,count+1,'uma confirmação por ação');
+   assert.match(dialogs.at(-1),/este aparelho|tablet/);
+   assert.equal(await popup.evaluate(()=>window.opener),null);
+   assert.equal(await popup.evaluate(()=>document.referrer),'');
+   if(url!=='about:blank'){
+    assert.equal(external.length,before+1);
+    assert.equal(external.at(-1).headers.referer,undefined);
+   }
+   await popup.close();await page.bringToFront();
+   assert.equal(await page.locator('#question').inputValue(),'');
+   assert.equal(await page.evaluate(()=>lastTurn),'');
+   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+   return dialogs.at(-1);
+  };
+  try{
+   await page.goto(origin+'/');
+   const initial=await memory({action:'search',query:''});initialNotes=initial.items;initialLogging=initial.logging;
+   await memory({action:'logging',enabled:false});
+   await submit('Sagi, pesquise este assunto!');
+   await page.waitForFunction(()=>document.getElementById('caption').textContent.includes('Qual assunto'));
+   assert.equal(dialogs.length,0);
+   await open('Sagi, abra o navegador aqui!','about:blank');
+   assert.match(await caption(),/aba vazia/);
+   await open('Abrir o navegador neste aparelho.','about:blank');
+   await open('Sagi! Pesquise: ação, C++ e 日本語!','https://duckduckgo.com/?q=a%C3%A7%C3%A3o%2C%20C%2B%2B%20e%20%E6%97%A5%E6%9C%AC%E8%AA%9E!');
+   const terms='ação São Tomé 日本語 + C++ & café?';
+   const search='https://duckduckgo.com/?q='+encodeURIComponent(terms);
+   const prompt=await open('Sagi: pesquise '+terms,search);
+   assert(prompt.includes(terms));assert.match(prompt,/DuckDuckGo/);
+   assert.doesNotMatch(await caption(),/São Tomé|日本語|café/);
+   assert.match(await caption(),/não confirm|Não confirm/);
+   await open('Sagi, abra https://example.invalid/caminho?x=ação&y=1 neste aparelho',new URL('https://example.invalid/caminho?x=ação&y=1').href);
+   const beforeDialogs=dialogs.length,beforeExternal=external.length,beforePages=context.pages().length;
+   for(const text of ['pesquise','Sagi, pesquise!','pesquise:','pesquise este  assunto','pesquise este assunto','Sagi, pesquise este assunto aqui.',
+    'abra o navegador no tablet','no notebook, abra o navegador','pesquise café no meu notebook',
+    'abra https://example.invalid no notebook','abra o navegador no notebook, por favor','abra javascript:alert(1)','abra http://example.invalid',
+    'abra https://user:password@example.invalid','abra data:text/html,oi','abra file:///tmp/sintetico',
+    'abra https://example.invalid/\\evil','abra https://example.invalid/%0aX',
+    'javascript:alert(1)','explique http://example.invalid','explique https://user:password@example.invalid','envie uma mensagem','apague os arquivos','Sagi, desligue o notebook']){
+    await submit(text);assert.equal(dialogs.length,beforeDialogs,text);
+   }
+   assert.equal(context.pages().length,beforePages);assert.equal(external.length,beforeExternal);
+   assert.match(await caption(),/não|Não|indisponível/);
+   assert.deepEqual((await memory({action:'search',query:''})).items,initialNotes,'histórico desligado não grava ações');
+   await memory({action:'logging',enabled:true});
+   await open('pesquise histórico privado café','https://duckduckgo.com/?q=hist%C3%B3rico%20privado%20caf%C3%A9');
+   accept=false;await submit('pesquise termo recusado');accept=true;
+   assert.match(await caption(),/cancelad|recusad/);assert.equal(context.pages().length,beforePages);
+   await context.setOffline(true);await submit('pesquise termo offline');
+   assert.match(await caption(),/conexão|offline/);await context.setOffline(false);
+   await page.waitForFunction(()=>document.getElementById('caption').textContent.includes('Conexão disponível.'));
+   await page.evaluate(()=>{window.realActionOpen=window.open;window.open=()=>null});
+   await submit('abra o navegador');assert.match(await caption(),/bloque|falh|Não consegui/);
+   await page.evaluate(()=>{window.open=()=>{throw new Error('Falha sintética')}});
+   await submit('abra o navegador');assert.match(await caption(),/falh|Não consegui/);
+   await page.evaluate(()=>{window.open=window.realActionOpen});
+   historyFailure=true;await open('abra o navegador','about:blank');
+   await page.waitForFunction(()=>document.getElementById('memoryInfo').textContent.includes('registr'));
+   historyFailure=false;
+   failNavigation=true;
+   const failedRequest=context.waitForEvent('requestfailed',r=>r.url()==='https://example.invalid/falha');
+   const failedPopupEvent=page.waitForEvent('popup');await submit('abra https://example.invalid/falha');
+   const failedPopup=await failedPopupEvent;await failedRequest;await failedPopup.close();await page.bringToFront();failNavigation=false;
+   assert.match(await caption(),/Não confirmei o carregamento/);
+   // Reconhecimento simulado; formulário e popup continuam reais.
+   await page.locator('#sprite').focus();await page.keyboard.press('v');await page.keyboard.press('v');
+   const voiceDialogs=dialogs.length,voicePages=context.pages().length;
+   await page.evaluate(()=>window.actionRecognition.onresult({results:[[{transcript:'Sagi, pesquise voz revisada'}]]}));
+   await page.locator('#sendVoice').waitFor();
+   assert.equal(dialogs.length,voiceDialogs);assert.equal(context.pages().length,voicePages);
+   await page.locator('#question').fill('pesquise voz corrigida');
+   const voicePopupEvent=page.waitForEvent('popup');await page.locator('#sendVoice').click();const voicePopup=await voicePopupEvent;
+   await voicePopup.waitForURL('https://duckduckgo.com/?q=voz%20corrigida');await voicePopup.close();
+   await page.bringToFront();
+   // User agent de tablet simulado, sem validação física.
+   await page.evaluate(()=>Object.defineProperty(navigator,'userAgent',{configurable:true,value:'Mozilla/5.0 (Linux; Android 13; M8_4G) AppleWebKit/537.36 Chrome/130 Safari/537.36'}));
+   await open('Sagi, abra o navegador no tablet!','about:blank');
+   const saved=(await memory({action:'search',query:''})).items.filter(row=>!initialNotes.some(old=>old.id===row.id));
+   assert(saved.length>=4,'histórico optativo recebe ações relatadas');
+   for(const row of saved){
+    assert.match(row.text,/relatado pelo navegador/);
+    assert.doesNotMatch(JSON.stringify(row),/privado|café|example\.invalid|corrigida|recusado|offline/);
+    await memory({action:'delete',id:row.id,revision:row.revision});
+   }
+   await memory({action:'logging',enabled:initialLogging});
+   await page.goto(pathToFileURL(path.join(root,'index.html')).href);
+   const beforeFileHistory=history.length;
+   await open('Sagi, pesquise file Unicode café','https://duckduckgo.com/?q=file%20Unicode%20caf%C3%A9');
+   assert.equal(history.length,beforeFileHistory,'file não usa /memory');
+   assert.equal(requests.filter(r=>['/chat','/tools'].includes(r.path)).length,0,'ações nunca chegam ao modelo ou notebook');
+   assert(history.some(row=>row.outcome==='opened'));assert(history.some(row=>row.outcome==='denied'));
+   assert(history.some(row=>row.outcome==='offline'));assert(history.some(row=>row.outcome==='failed'));
+   for(const row of history){
+    assert.deepEqual(Object.keys(row).sort(),['action','outcome','tool']);
+    assert.equal(row.action,'browser');assert(['browser','search','page'].includes(row.tool));
+   }
+  }finally{await context.close()}
+ }
+ assert.equal(inferenceCount(),initialCalls,'ações locais não executam inferência');
+ console.log('PASS: ações locais desktop/móvel, formulário, popup isolado sem referrer, voz revisada, file, recusa/bloqueio/offline, histórico sanitizado; rede externa interceptada.');
 }

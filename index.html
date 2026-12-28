@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#040411">
 <title>Sagi ↗</title>
@@ -947,10 +948,96 @@ async function ask(text,localRetry=false,note=null){
  finally{clearTimeout(timeout);if(request===requestId){busy=false;chatController=null;resetSleep()}}
 }
 
+function actionText(text){return text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+function pageAddress(raw){
+ if(!/^https:\/\//iu.test(raw)||/[\s\\\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(raw)||/%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/iu.test(raw))throw new Error();
+ const url=new URL(raw);
+ if(url.protocol!=='https:'||!url.hostname||url.username||url.password)throw new Error();
+ return url.href;
+}
+function routeAction(phrase){
+ let text=phrase.trim().replace(/^sagi\b[\s,;:!?.—-]*/iu,'').replace(/^(?:por favor[,;:]?\s+)/iu,'');
+ let destination=/\bno (?:meu )?(?:notebook|computador)\b/iu.test(text)?'notebook':'local';
+ const place='(?:no (?:meu )?(?:notebook|computador)|no tablet|aqui|neste aparelho)';
+ const prefix=text.match(new RegExp('^('+place+')[,;:]?\\s+','iu'));
+ const suffix=text.match(new RegExp('\\s+('+place+')[.!?]*$','iu'));
+ if(prefix||suffix){
+  const places=[prefix?.[1],suffix?.[1]].filter(Boolean).map(actionText);
+  destination=destination==='notebook'||places.some(p=>/notebook|computador/.test(p))?'notebook':places.includes('no tablet')?'tablet':'local';
+  if(suffix)text=text.slice(0,suffix.index).trim();
+  if(prefix)text=text.slice(prefix[0].length).trim();
+ }
+ const plain=actionText(text).replace(/[.!?]+$/,'').trim();
+ let action=null;
+ const search=text.match(/^(?:pesquise|pesquisa|pesquisar|busque|buscar)(?:\s+|[:,]\s*|(?=[.!?]*$))([\s\S]*)$/iu);
+ if(/^(?:abra|abre|abrir)(?: o)? navegador$/.test(plain))action={tool:'browser',url:'about:blank'};
+ else if(search){
+  const query=search[1];
+  const topic=actionText(query).replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ');
+  action={tool:'search',query,url:null};
+  try{if(topic&&topic!=='este assunto')action.url='https://duckduckgo.com/?q='+encodeURIComponent(query)}catch(e){action.error='Termo Unicode inválido. Revise antes de pesquisar.'}
+ }else{
+  const page=text.match(/^(?:abra|abre|abrir|acesse|acessar)\s+(\S[\s\S]*)$/iu);
+  if(page&&/^(?:[a-z][a-z0-9+.-]*:|www\.)/iu.test(page[1]))action={tool:'page',url:page[1].replace(/[.!]+$/,'')};
+ }
+ if(action){
+  action.destination=destination;
+  if(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(text))action.error='Pedido contém caracteres de controle ou invisíveis. Nada executado.';
+  if(action.tool==='page'){
+   try{
+    action.url=pageAddress(action.url);
+   }catch(e){action.error='Página recusada. Use somente uma URL HTTPS válida, sem credenciais, controles ou barras invertidas.'}
+  }
+  return action;
+ }
+ const addresses=text.match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|javascript:|data:|file:|vbscript:|blob:|about:|intent:)\S*/giu)||[];
+ for(const address of addresses){try{pageAddress(address)}catch(e){return {error:'URL perigosa ou inválida recusada. Nada enviado ao modelo.'}}}
+ if(/\b(?:javascript|data|file|vbscript|blob):/iu.test(text)||
+    /^(?:(?:eu )?quero (?:que (?:voce|a sagi) )?|(?:voce )?pode(?:ria)?\s+)?(?:abr[aei]|acesse|acessar|pesquis|busc|envi|mand|apag|exclu|delet|remov|instal|execut|rodar|rode|deslig|reinici|format|compr|pagu|pagar|transfir|transfer|publi|compartilh|salv|baix|edit|cri[ae]|alter|mova|mover|copi|fech|conect|control|autoriz|permit|agend|ligue|ligar|inici|atualiz|ative|ativar|desative|desativar)/u.test(plain)){
+  return {error:'Ação indisponível nesta entrega. Nada enviado ao modelo. Tente “abrir painel” para os comandos existentes.'};
+ }
+ return null;
+}
+async function recordBrowserAction(tool,outcome){
+ if(!memoryEnabled)return;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+ try{
+  const data=await localRequest('/memory',{action:'browser',tool,outcome},controller.signal);
+  if(data.failed)$('memoryInfo').textContent='A atividade relatada pelo navegador não pôde ser registrada.';
+ }catch(e){$('memoryInfo').textContent='Não confirmei o registro da atividade relatada pelo navegador. Não vou repetir.'}
+ finally{clearTimeout(timer)}
+}
+function runBrowserAction(action){
+ if(action.error){notice(action.error,7000);return}
+ if(action.destination==='notebook'){notice('Ação no notebook indisponível até a etapa 2. Nada executado neste aparelho.',7000);return}
+ const tablet=/Android/i.test(navigator.userAgent||'')&&!/Mobile/i.test(navigator.userAgent||'');
+ if(action.destination==='tablet'&&!tablet){notice('Não confirmei que este aparelho é o tablet. Nada executado; use “aqui” ou “neste aparelho” para o navegador local.',8000);return}
+ if(!action.url){notice('Qual assunto você quer pesquisar? Digite o assunto; não vou inferir pela conversa.',7000);return}
+ const destination=action.destination==='tablet'?'tablet, neste navegador local':'este aparelho, neste navegador local';
+ const effect=action.tool==='browser'?'Abrir uma nova aba vazia (about:blank), sem rede.':action.tool==='search'?'Abrir uma nova aba e enviar estes termos ao DuckDuckGo:\n'+action.query:'Abrir uma nova aba e acessar esta URL HTTPS:\n'+action.url;
+ lastTurn='';attachment=null;$('useLast').hidden=true;
+ const finish=(outcome,message)=>{recordBrowserAction(action.tool,outcome);notice(message,10000)};
+ if(!window.confirm('Destino: '+destination+'.\n'+effect+'\nPermitir somente esta ação?')){finish('denied','Ação cancelada. Nenhuma aba aberta.');return}
+ if(action.tool!=='browser'&&navigator.onLine===false){finish('offline','Sem conexão. Nenhuma aba aberta e nenhum pedido encaminhado. Tente novamente quando estiver online.');return}
+ if(document.hidden||navigator.userActivation?.isActive===false){finish('failed','Não consegui abrir: ação precisa de gesto ativo nesta página. Nada encaminhado.');return}
+ let tab=null;
+ try{
+  // about:blank permite retirar opener e referrer antes de qualquer navegação externa.
+  tab=window.open('about:blank','_blank');
+  if(!tab||tab.closed)throw new Error();
+  tab.opener=null;
+  if(tab.opener!==null)throw new Error();
+  const policy=tab.document.createElement('meta');policy.name='referrer';policy.content='no-referrer';tab.document.head.appendChild(policy);
+  tab.location.replace(action.url);
+  finish('opened',action.tool==='browser'?'Abri uma aba vazia neste aparelho.':'Abri uma aba neste aparelho e encaminhei a navegação. Não confirmei o carregamento nem resultados; falhas de rede podem aparecer na nova aba.');
+ }catch(e){try{tab?.close()}catch(ignore){}finish('failed','Não consegui abrir ou encaminhar a aba. O navegador pode ter bloqueado a abertura ou ocorrido uma falha. Nada será repetido automaticamente.')}
+}
+
 function command(phrase,note=null,fromVoice=false){
  clearTimeout(sleepTimer);sleeping=false;avatarEvent='idle';resetSleep();
  let s=phrase.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').trim();
  s=s.replace(/^sagi[ ,]+/,'').trim();
+ const action=routeAction(phrase);
  if(/^(fecha|fechar|sair|sai|volta|voltar|volte|retorna|retornar)( (do |o )?(home ?lab|painel|servidor))?$/.test(s))scene(false);
  else if(/^(?:(?:abra|abrir|abre|mostra|mostre)(?: o)? )?(?:(?:home|hom|rom|on|om) *(?:lab|le[bp]|la[bp]e)|painel|servidor)$/.test(s))scene(true);
  else if(/^(conecta|conecte|conectar|parear|pareia)( (no|ao|o|com)( o)?)?( meu)? (notebook|computador)$/.test(s)){
@@ -959,10 +1046,11 @@ function command(phrase,note=null,fromVoice=false){
  }
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
  else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
- else if(fromVoice&&activeBackend){
-  typeHere();$('route').textContent='Transcrição · revise antes de enviar a '+activeBackend;
+ else if(fromVoice&&(activeBackend||(action&&!action.error))){
+  typeHere();$('route').textContent='Transcrição · revise antes de '+(action?'confirmar qualquer ação local':'enviar a '+activeBackend);
   $('question').value=phrase.slice(0,700);$('sendVoice').hidden=false;
  }
+ else if(action)runBrowserAction(action);
  else if(activeBackend)ask(phrase,false,note);
  else notice('Ouvi “'+phrase.slice(0,65)+'”. Tente “abrir painel” ou “voltar”.',4000);
 }
