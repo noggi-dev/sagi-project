@@ -113,6 +113,60 @@ class Connection(unittest.TestCase):
         self.assertTrue(self.pad.snapshot()['paired'])
         self.assertFalse(impostor.snapshot()['paired'])
 
+    def test_authenticated_reconnect_updates_private_address_atomically(self):
+        self.pair()
+        self.pad.stop()
+        old = dict(self.pad.pair, address='192.168.1.70')
+        self.pad.pair = old
+        self.pad.record.write_text(json.dumps(old))
+        original = self.pad.record.read_bytes()
+        connect = socket.create_connection
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        authenticate = self.pad.authenticate
+        def delayed(channel, stream):
+            entered.set()
+            if not release.wait(3):
+                raise TimeoutError('synthetic')
+            authenticate(channel, stream)
+        def loopback(address, **kwargs):
+            self.assertEqual(address, ('192.168.1.71', self.pc.port))
+            return connect(('127.0.0.1', self.pc.port), **kwargs)
+        with patch('companion.socket.create_connection', side_effect=loopback), \
+                patch.object(self.pad, 'authenticate', side_effect=delayed):
+            self.pad.start('192.168.1.71')
+            wait(entered.is_set)
+            self.assertEqual(self.pad.record.read_bytes(), original)
+            self.assertEqual(self.pad.pair, old)
+            release.set()
+            wait(lambda: self.pad.snapshot()['state'] == 'connected')
+            updated = dict(old, address='192.168.1.71')
+            self.assertEqual(self.pad.pair, updated)
+            self.assertEqual(json.loads(self.pad.record.read_text()), updated)
+            self.assertEqual(stat.S_IMODE(self.pad.record.stat().st_mode), 0o600)
+            self.assertEqual(sorted(p.name for p in self.pad.folder.iterdir()), ['peer.json'])
+            reopened = Link(self.path/'pad', port=self.pc.port)
+            self.addCleanup(reopened.close)
+            self.assertEqual(reopened.address, updated['address'])
+            self.pad.stop()
+
+    def test_rejected_reconnect_does_not_replace_private_address(self):
+        self.pair()
+        self.pad.stop()
+        old = dict(self.pad.pair, address='192.168.1.70')
+        self.pad.pair = old
+        self.pad.record.write_text(json.dumps(old))
+        original = self.pad.record.read_bytes()
+        self.pc.stop(forget=True)
+        self.pc.start('127.0.0.1')
+        connect = socket.create_connection
+        with patch('companion.socket.create_connection', side_effect=lambda _, **kw: connect(
+                ('127.0.0.1', self.pc.port), **kw)):
+            self.pad.start('192.168.1.71')
+            wait(lambda: self.pad.snapshot()['state'] == 'rejected')
+        self.assertEqual(self.pad.record.read_bytes(), original)
+        self.assertEqual(self.pad.pair, old)
+
     def test_discovery_only_suggests_private_sender(self):
         from companion import candidate, BEACON
         self.assertEqual(candidate(BEACON,'192.168.1.77'),'192.168.1.77')
@@ -157,6 +211,87 @@ class Connection(unittest.TestCase):
 
 
 class Permission(unittest.TestCase):
+    def test_tablet_rejects_state_revival_without_new_request(self):
+        with tempfile.TemporaryDirectory() as root:
+            pad = Link(Path(root)/'pad')
+            self.addCleanup(pad.close)
+            pad.state = 'connected'
+            pad.wire_id = 'a'*32
+            pad.extended = True
+            cases = [('draft', state, target)
+                     for state in ('denied', 'expired', 'stopped', 'done', 'failed')
+                     for target in ('pending', 'running', 'done') if state != target]
+            cases += [('browser', state, target)
+                      for state in ('denied', 'expired', 'failed', 'dispatched')
+                      for target in ('pending', 'dispatched') if state != target]
+            cases += [('draft', 'idle', 'done'), ('draft', 'idle', 'pending'),
+                      ('draft', 'running', 'pending'), ('draft', 'running', 'denied'),
+                      ('browser', 'idle', 'dispatched')]
+            for tool, current, target in cases:
+                with self.subTest(tool=tool, current=current, target=target):
+                    pad.halt.clear()
+                    pad.state, pad.tool, pad.trial.state = 'connected', tool, current
+                    response = {'demo':target, 'tool':tool, 'request_id':pad.wire_id}
+                    with patch('companion.send'), patch('companion.receive', return_value=response), \
+                            patch.object(pad.changed, 'wait', side_effect=lambda _: pad.halt.set()):
+                        with self.assertRaises(ValueError):
+                            pad.exchange(io.BytesIO())
+                    self.assertEqual(pad.trial.state, current)
+                    self.assertEqual(pad.state, 'rejected')
+
+    def test_private_record_replacement_preserves_previous_on_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            pad = Link(Path(root)/'pad')
+            self.addCleanup(pad.close)
+            pad.address = '192.168.1.70'
+            pad.save('a'*64, 'b'*43)
+            original, pair = pad.record.read_bytes(), dict(pad.pair)
+            pad.address = '192.168.1.71'
+            with patch('companion.os.replace', side_effect=OSError('synthetic')):
+                with self.assertRaises(OSError):
+                    pad.save(pair['pin'], pair['token'], replace=True)
+            self.assertEqual(pad.record.read_bytes(), original)
+            self.assertEqual(pad.pair, pair)
+            self.assertEqual(sorted(p.name for p in pad.folder.iterdir()), ['peer.json'])
+            target = Path(root)/'other.json'
+            target.write_bytes(original)
+            pad.record.unlink()
+            pad.record.symlink_to(target)
+            with self.assertRaises(OSError):
+                pad.save(pair['pin'], pair['token'], replace=True)
+            self.assertEqual(target.read_bytes(), original)
+            pad.record.unlink()
+            pad.record.write_bytes(original)
+            pad.record.chmod(0o644)
+            with self.assertRaises(OSError):
+                pad.save(pair['pin'], pair['token'], replace=True)
+            self.assertEqual(pad.record.read_bytes(), original)
+            pad.record.chmod(0o600)
+            altered = dict(pair, address='192.168.1.72')
+            pad.record.write_text(json.dumps(altered))
+            with self.assertRaises(OSError):
+                pad.save(pair['pin'], pair['token'], replace=True)
+            self.assertEqual(json.loads(pad.record.read_text()), altered)
+            self.assertEqual(pad.pair, pair)
+
+    def test_transition_publishes_committed_state_once(self):
+        observed = []
+        trial = Trial(lambda state: observed.append((state, trial.state)))
+        with patch('companion.time.monotonic', return_value=100):
+            trial.request()
+            trial.decide('allow')
+            trial.tick()
+        with patch('companion.time.monotonic', return_value=106):
+            trial.tick()
+            trial.tick()
+            trial.request()
+        with patch('companion.time.monotonic', return_value=137):
+            with self.assertRaises(ValueError):
+                trial.decide('allow')
+            trial.tick()
+        self.assertEqual(observed, [(state, state) for state in
+                                   ('pending', 'running', 'done', 'pending', 'expired')])
+
     def test_denial_expiry_stop_one_use(self):
         demo = Trial()
         for decision, state in [('deny','denied'),('allow','running')]:
@@ -184,6 +319,43 @@ class Notebook(unittest.TestCase):
         wait(lambda: self.pc.snapshot()['demo'] == 'pending')
         return self.pc.snapshot()['request_id']
 
+    def test_notes_requires_exact_approval_and_reports_launch_failure(self):
+        self.pair()
+        calls, history = [], []
+        self.pad.on_trial = lambda state, tool: history.append((state, tool))
+        self.pc.launch = lambda *args: calls.append(args) or True
+        for decision, launched, terminal in [('deny', True, 'denied'),
+                                              ('allow', True, 'dispatched'),
+                                              ('allow', False, 'failed')]:
+            self.pc.launch = lambda *args: calls.append(args) or launched
+            identifier = self.request('notes', '')
+            self.assertNotIn('query', self.pad.snapshot())
+            before = len(calls)
+            with self.assertRaises(ValueError):
+                self.pc.decide('allow')
+            self.assertEqual(len(calls), before)
+            self.pc.decide(decision, request_id=identifier)
+            wait(lambda: self.pad.snapshot()['demo'] == terminal)
+            self.assertIn((terminal, 'notes'), history)
+            with self.assertRaises(ValueError):
+                self.pc.decide('allow', request_id=identifier)
+        self.assertEqual(calls, [('notes', ''), ('notes', '')])
+        with self.assertRaises(ValueError):
+            self.pad.demo('notes', 'documento')
+
+    def test_final_state_inside_launch_cannot_become_success(self):
+        self.pair()
+        history = []
+        self.pc.on_trial = lambda state, tool: history.append((state, tool))
+        identifier = self.request('browser', '')
+        def launch(*_):
+            self.pc.trial.transition('failed')
+            return True
+        self.pc.launch = launch
+        self.pc.decide('allow', request_id=identifier)
+        self.assertEqual(self.pc.snapshot()['demo'], 'failed')
+        self.assertEqual(history, [('pending', 'browser'), ('failed', 'browser')])
+
     def test_allow_exact_request_and_no_query_in_tablet_or_history(self):
         self.pair()
         calls, history = [], []
@@ -209,7 +381,7 @@ class Notebook(unittest.TestCase):
 
     def test_validation_before_transport(self):
         from companion import check_action, send, receive
-        for tool in ('browser', 'editor', 'calculator', 'draft'):
+        for tool in ('browser', 'editor', 'calculator', 'notes', 'draft'):
             check_action(tool, '')
             with self.assertRaises(ValueError):
                 check_action(tool, 'argument')
@@ -420,13 +592,33 @@ class Notebook(unittest.TestCase):
 
     def test_draft_legacy_wire_and_history_callback(self):
         self.pair()
-        history = []
-        self.pad.on_trial = history.append
-        self.pad.demo()
-        wait(lambda: self.pc.snapshot()['demo'] == 'pending')
-        self.pc.decide('deny')
-        wait(lambda: self.pad.snapshot()['demo'] == 'denied')
-        self.assertEqual(history, ['pending', 'denied'])
+        history, envelopes = [], []
+        self.pad.on_trial = lambda state, tool: history.append((state, tool))
+        real_send = companion.send
+        def capture(stream, message):
+            envelopes.append((threading.current_thread(), dict(message)))
+            real_send(stream, message)
+        with patch('companion.send', side_effect=capture):
+            self.pad.demo()
+            wait(lambda: self.pc.snapshot()['demo'] == 'pending')
+            self.pc.decide('deny')
+            wait(lambda: self.pad.snapshot()['demo'] == 'denied')
+            self.pad.demo()
+            wait(lambda: self.pc.snapshot()['demo'] == 'pending')
+            self.pc.decide('allow')
+            wait(lambda: self.pad.snapshot()['demo'] == 'running')
+            with self.pc.lock:
+                self.pc.trial.started = time.monotonic()-6
+            wait(lambda: self.pad.snapshot()['demo'] == 'done')
+        self.assertEqual(history, [(state, 'draft') for state in
+                                  ('pending', 'denied', 'pending', 'running', 'done')])
+        requests = [message for thread, message in envelopes if thread is self.pad.worker]
+        replies = [message for thread, message in envelopes if thread is self.pc.worker]
+        self.assertTrue(any(message['demo'] is True for message in requests))
+        self.assertTrue(all(set(message) == {'pose', 'demo'} and type(message['demo']) is bool
+                            for message in requests))
+        self.assertTrue(replies)
+        self.assertTrue(all(set(message) == {'demo'} for message in replies))
 
 
     def test_unicode_limit_and_partial_serialization(self):

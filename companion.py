@@ -1,7 +1,6 @@
 """Canal opcional de presença. Não transporta conteúdo da conversa ou chaves de API."""
 import hashlib
 import ipaddress
-import inspect
 import json
 import os
 from pathlib import Path
@@ -23,7 +22,7 @@ PAIR_SECONDS = 90
 POSES = ('idle', 'listening', 'thinking', 'responding', 'sleep', 'happy', 'surprised', 'curious')
 NETWORKS = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 DRAFT = 'Olá, Sagi! Este rascunho existe só nesta janela.'
-TOOLS = ('draft', 'browser', 'search', 'editor', 'calculator')
+TOOLS = ('draft', 'browser', 'search', 'editor', 'calculator', 'notes')
 STATES = ('idle', 'pending', 'denied', 'running', 'expired', 'stopped', 'done', 'dispatched', 'failed')
 MAX_ENVELOPE = 1024
 
@@ -114,31 +113,39 @@ def discover():
 
 class Trial:
     """Autorização de uso único para um texto fixo dentro da própria janela."""
-    def __init__(self):
+    def __init__(self, on_change=None):
+        self.on_change = on_change
         self.state = 'idle'
         self.deadline = 0
         self.started = 0
 
+    def transition(self, state):
+        if self.state == state:
+            return
+        self.state = state
+        if self.on_change:
+            self.on_change(state)
+
     def request(self):
         if self.state in ('pending', 'running'):
             raise ValueError()
-        self.state = 'pending'
         self.deadline = time.monotonic()+30
+        self.transition('pending')
 
     def tick(self):
         now = time.monotonic()
         if self.state == 'pending' and now >= self.deadline:
-            self.state = 'expired'
+            self.transition('expired')
         if self.state == 'running' and now-self.started >= 6:
-            self.state = 'done'
+            self.transition('done')
 
     def decide(self, action):
         self.tick()
         if self.state == 'pending' and action in ('allow', 'deny'):
-            self.state = 'running' if action == 'allow' else 'denied'
             self.started = time.monotonic()
+            self.transition('running' if action == 'allow' else 'denied')
         elif self.state == 'running' and action == 'stop':
-            self.state = 'stopped'
+            self.transition('stopped')
         else:
             raise ValueError()
 
@@ -233,14 +240,14 @@ class Link:
 
     def reset_session(self, preserve=False):
         if preserve and self.trial.state in ('pending', 'running'):
-            self.transition('stopped' if self.tool == 'draft' else 'failed')
+            self.trial.transition('stopped' if self.tool == 'draft' else 'failed')
         self.code = ''
         self.approved = False
         self.deadline = 0
         self.pose = 'idle'
         self.pose_until = 0
         if not preserve:
-            self.trial = Trial()
+            self.trial = Trial(self.publish_trial)
             self.tool = 'draft'
         self.query = ''
         self.request_id = secrets.token_hex(16)
@@ -250,38 +257,21 @@ class Link:
         self.demo_requested = False
         self.executing = False
 
-    def transition(self, state):
-        if self.trial.state == state:
-            return
-        self.trial.state = state
+    def publish_trial(self, state):
         if state != 'pending':
             self.query = ''
         if self.on_trial and state != 'idle':
             try:
-                callback = self.on_trial
-                try:
-                    inspect.signature(callback).bind(state, self.tool)
-                except TypeError:
-                    if self.tool == 'draft' and state not in ('failed', 'dispatched'):
-                        callback(state)
-                else:
-                    callback(state, self.tool)
+                self.on_trial(state, self.tool)
             except Exception:
                 # Falha do histórico não concede autorização nem repete execução.
                 pass
         self.changed.set()
 
-    def tick(self):
-        previous = self.trial.state
-        self.trial.tick()
-        current = self.trial.state
-        self.trial.state = previous
-        self.transition(current)
-
     def snapshot(self):
         with self.lock:
             if self.desktop:
-                self.tick()
+                self.trial.tick()
             if self.pose_until < time.monotonic():
                 self.pose = 'idle'
             result = {'state': self.state, 'paired': bool(self.pair), 'address': self.address,
@@ -293,14 +283,28 @@ class Link:
                 result['query'] = self.query
             return result
 
-    def save(self, pin, token):
+    def save(self, pin, token, replace=False):
+        if self.folder.is_symlink() or self.folder.stat().st_mode & 0o077:
+            raise OSError('A pasta de pareamento deve ser privada.')
+        if replace:
+            private_address(self.address)
+            mode = self.record.lstat().st_mode
+            if (not stat.S_ISREG(mode) or mode & 0o077
+                    or json.loads(self.record.read_text()) != self.pair):
+                raise OSError('Registro não privado ou alterado.')
         record = {'address': self.address, 'pin': pin, 'token': token}
         with tempfile.NamedTemporaryFile(mode='w', dir=self.folder, delete=False) as f:
-            json.dump(record, f)
-        try:
-            os.link(f.name, self.record)
-        finally:
-            os.unlink(f.name)
+            try:
+                json.dump(record, f)
+                f.flush()
+                os.fsync(f.fileno())
+                if replace:
+                    os.replace(f.name, self.record)
+                else:
+                    os.link(f.name, self.record)
+            finally:
+                if os.path.exists(f.name):
+                    os.unlink(f.name)
         self.pair = record
 
     def start(self, address, announce=False):
@@ -365,28 +369,24 @@ class Link:
             self.wire_id = self.request_id
             self.extended = self.extended or tool != 'draft'
             self.demo_requested = True
-            self.transition('pending')
+            self.trial.request()
 
     def decide(self, action, request_id=None):
         with self.lock:
             if (not self.desktop or self.state != 'connected' or self.halt.is_set()
                     or threading.current_thread() is self.worker):
                 raise ValueError()
-            self.tick()
+            self.trial.tick()
             if ((self.tool != 'draft' or request_id is not None)
                     and (not isinstance(request_id, str) or request_id != self.request_id)):
                 raise ValueError('Pedido desatualizado.')
             if self.tool == 'draft':
-                previous = self.trial.state
                 self.trial.decide(action)
-                current = self.trial.state
-                self.trial.state = previous
-                self.transition(current)
                 return
             if self.trial.state != 'pending' or self.executing or action not in ('allow', 'deny'):
                 raise ValueError('Pedido inativo.')
             if action == 'deny':
-                self.transition('denied')
+                self.trial.transition('denied')
                 return
             tool, query = self.tool, self.query
             check_action(tool, query)
@@ -399,10 +399,10 @@ class Link:
                 dispatched = False
             self.executing = False
             if (dispatched and self.state == 'connected' and not self.halt.is_set()
-                    and self.request_id == identifier):
-                self.transition('dispatched')
-            elif self.request_id == identifier:
-                self.transition('failed')
+                    and self.request_id == identifier and self.trial.state == 'pending'):
+                self.trial.transition('dispatched')
+            elif self.request_id == identifier and self.trial.state == 'pending':
+                self.trial.transition('failed')
 
     def send_pose(self, pose):
         with self.lock:
@@ -472,6 +472,8 @@ class Link:
                         with self.lock:
                             if halt.is_set():
                                 return
+                            if self.pair and self.address != '127.0.0.1' and self.pair['address'] != self.address:
+                                self.save(self.pair['pin'], self.pair['token'], replace=True)
                             self.announce_until = 0
                             self.reset_session()
                             self.state = 'connected'
@@ -598,13 +600,10 @@ class Link:
                                 raise ValueError('Versão incompatível.')
                             self.tool, self.query = 'draft', ''
                         self.request_id = secrets.token_hex(16)
-                        previous = self.trial.state
                         self.trial.request()
-                        self.trial.state = previous
-                        self.transition('pending')
                     self.pose = data['pose']
                     self.pose_until = time.monotonic()+7
-                    self.tick()
+                    self.trial.tick()
                     result = {'demo': self.trial.state}
                     if self.extended:
                         result.update(tool=self.tool, request_id=self.wire_id)
@@ -632,11 +631,18 @@ class Link:
                     if (set(data) != fields or not isinstance(value, str) or value not in STATES
                             or (expected_extended and (data['tool'] != expected_tool or data['request_id'] != expected_id))
                             or (expected_tool != 'draft' and value in ('idle', 'running', 'done', 'stopped'))
-                            or (expected_tool == 'draft' and value == 'dispatched')
-                            or (state['demo'] == 'pending' and value == 'idle')):
+                            or (expected_tool == 'draft' and value == 'dispatched')):
                         self.state = 'rejected'
                         raise ValueError('Versão ou resposta incompatível.')
                     if self.request_id == local_id:
-                        self.transition(value)
+                        allowed = {
+                            'pending': ('running', 'done', 'stopped', 'denied', 'expired', 'failed')
+                                       if expected_tool == 'draft' else ('denied', 'expired', 'failed', 'dispatched'),
+                            'running': ('done', 'stopped'),
+                        }
+                        if value != self.trial.state and value not in allowed.get(self.trial.state, ()):
+                            self.state = 'rejected'
+                            raise ValueError('Transição incompatível.')
+                        self.trial.transition(value)
                 self.changed.wait(.6 if value in ('pending','running') else 3)
                 self.changed.clear()
