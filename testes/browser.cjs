@@ -564,20 +564,46 @@ async function voiceFlow(browser,server,failures){
   window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
   Object.defineProperty(window,'speechSynthesis',{value:{getVoices(){return [{lang:'pt-BR',localService:false},{lang:'pt-BR',localService:true}]},addEventListener(){},speak(u){window.mockOut=u;u.onstart()},cancel(){window.mockOut=null}}});
  });
- await p.goto(`http://127.0.0.1:${server.port}/`);await p.keyboard.press('h');await p.locator('#speakReplies').check();await p.locator('#sprite').click();
+ await p.goto(`http://127.0.0.1:${server.port}/`);await p.keyboard.press('h');
+ for(const [width,height] of [[800,1280],[533,669],[1280,800],[320,568]]){
+  await p.setViewportSize({width,height});await p.waitForTimeout(400);
+  await p.locator('#settingsForm').waitFor();
+  for(const target of ['voice','memory','settings']){
+   const link=p.locator(`#panelNav a[href="#${target}"]`);await link.click();
+   assert.equal(await p.evaluate(()=>document.activeElement.id),target);
+   assert(await p.locator('#lab').evaluate(e=>e.scrollWidth<=e.clientWidth));
+   assert(await p.evaluate(()=>document.body.classList.contains('lab')));
+   const panel=await p.locator('#lab').boundingBox(),section=await p.locator('#'+target).boundingBox(),avatar=await p.locator('#sprite').boundingBox();
+   assert(section.y>=panel.y-1&&section.y<panel.y+panel.height);
+   assert(avatar.x>=0&&avatar.y>=panel.y+panel.height&&avatar.x+avatar.width<=width&&avatar.y+avatar.height<=height,JSON.stringify({width,height,panel,avatar}));
+  }
+  await p.locator('#panelNav a[href="#voice"]').focus();await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'voice');await p.keyboard.press('Enter');
+  assert(await p.evaluate(()=>document.body.classList.contains('lab')));
+  await p.locator('#forgetVoice').focus();await p.keyboard.press('Space');
+  assert(await p.evaluate(()=>document.body.classList.contains('lab')));
+  await p.locator('#panelNav a[href="#settings"]').click();
+  await p.locator('#settingsApply').scrollIntoViewIfNeeded();assert(await p.locator('#settingsApply').isVisible());
+  const apply=await p.locator('#settingsApply').boundingBox();assert(apply.x>=0&&apply.x+apply.width<=width&&apply.height>=44);
+ }
+ await p.setViewportSize({width:390,height:844});await p.locator('#speakReplies').check();await p.locator('#sprite').click();
  await p.keyboard.press('v');await p.keyboard.press('v');await p.locator('#micIndicator').waitFor();
  await p.evaluate(()=>window.mockMic.onerror({error:'not-allowed'}));assert.match(await p.locator('#caption').textContent(),/negada/);
  await p.keyboard.press('v');await p.evaluate(()=>window.mockMic.onerror({error:'network'}));assert.match(await p.locator('#caption').textContent(),/rede/);
  await p.keyboard.press('v');await p.evaluate(()=>window.mockMic.onresult({results:[[{transcript:'oi'}]]}));
  await p.locator('#stopSpeech').waitFor();assert(await p.evaluate(()=>window.mockOut.voice.localService));
- await p.locator('#stopSpeech').tap();assert.equal(await p.evaluate(()=>window.mockOut),null);
+ await p.locator('#stopSpeech').tap();assert.equal(await p.evaluate(()=>window.mockOut),null);await p.locator('#sprite').focus();
  await p.keyboard.press('v');let sent=0;p.on('request',r=>{if(r.url().endsWith('/chat'))sent++});
  await p.evaluate(()=>window.mockMic.onresult({results:[[{transcript:'pergunta por voz'}]]}));
  assert.equal(await p.locator('#question').inputValue(),'pergunta por voz');assert.equal(sent,0);
+ await p.keyboard.press('Escape');assert.equal(await p.locator('#question').inputValue(),'');
+ assert.equal(await p.locator('#sendVoice').isVisible(),false);assert.equal(sent,0);
+ await p.keyboard.press('/');assert.equal(await p.locator('#question').inputValue(),'');await p.keyboard.press('Escape');
+ await p.keyboard.press('v');await p.evaluate(()=>window.mockMic.onresult({results:[[{transcript:'pergunta por voz'}]]}));
  await p.locator('#question').fill('pergunta revisada');await p.locator('#sendVoice').tap();
  await p.waitForFunction(()=>window.mockOut?.text.includes('pergunta revisada'));
  assert.equal(sent,1);assert.match(await p.locator('#caption').textContent(),/revisada/);
- await p.locator('#muteSpeech').tap();assert.equal(await p.locator('#speakReplies').isChecked(),false);
+ await p.locator('#muteSpeech').tap();assert.equal(await p.locator('#speakReplies').isChecked(),false);await p.locator('#sprite').focus();
  await p.keyboard.press('v');await p.locator('#micIndicator').tap();assert.equal(await p.locator('#micIndicator').isVisible(),false);
- await p.close();console.log('PASS: reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede e permissão.');
+ await p.close();console.log('PASS: navegação por clique/teclado em quatro tamanhos, avatar sem overflow, cancelamento limpa transcrição, reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede e permissão.');
 }
