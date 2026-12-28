@@ -2,12 +2,14 @@ import http.client
 import io
 import json
 import os
+import subprocess
 import sys
+import time
 import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import sagi
@@ -255,3 +257,234 @@ class Assistant(unittest.TestCase):
         peer.channel=object()
         self.request('/tools',{'action':'allow','ticket':offer['ticket']},409)
         peer.demo.assert_not_called()
+
+
+class NotebookTools(unittest.TestCase):
+    request = Assistant.request
+    tools = ('browser', 'search', 'editor', 'calculator', 'notes', 'draft')
+    query = 'termo sintético reservado α'
+
+    def setUp(self):
+        from companion import Link
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        self.state = folder/'private'/'estado.sqlite3'
+        self.pc = Link(folder/'pc', desktop=True, port=0)
+        self.addCleanup(self.pc.close)
+        self.pad = Link(folder/'pad', port=0)
+        self.addCleanup(self.pad.close)
+        with patch.dict(os.environ, GROQ_API_KEY='synthetic-private-groq', GEMINI_API_KEY='synthetic-private-gemini',
+                        OPENROUTER_API_KEY='synthetic-private-router', NVIDIA_API_KEY='synthetic-private-nvidia'):
+            self.api = sagi.server(sagi.Provider('offline'), 0, self.state, self.pad)
+        threading.Thread(target=self.api.serve_forever, daemon=True).start()
+        self.addCleanup(self.api.server_close)
+        self.addCleanup(self.api.shutdown)
+        self.pc.launch = Mock(return_value=True)
+
+    def wait(self, check):
+        deadline = time.monotonic()+8
+        while not check():
+            if time.monotonic() >= deadline:
+                self.fail('O estado esperado não foi alcançado')
+            time.sleep(.04)
+
+    def connect(self):
+        self.pc.start('127.0.0.1')
+        self.pad.port = self.pc.port
+        self.pad.start('127.0.0.1')
+        self.wait(lambda: self.pc.snapshot()['code'] and self.pad.snapshot()['code'])
+        code = self.pc.snapshot()['code']
+        self.pc.approve(code)
+        self.pad.approve(code)
+        self.wait(lambda: self.pc.snapshot()['state'] == self.pad.snapshot()['state'] == 'connected')
+
+    def propose(self, tool, code=200):
+        body = {'action':'propose', 'tool':tool}
+        if tool == 'search':
+            body['query'] = self.query
+        return self.request('/tools', body, code)
+
+    def test_notebook_explicit_approval_and_results_all_tools(self):
+        self.connect()
+        self.request('/memory', {'action':'logging', 'enabled':True})
+        with patch.object(sagi, 'invoke') as model:
+            for tool in self.tools:
+                with self.subTest(tool=tool):
+                    offer = self.propose(tool)
+                    self.assertEqual(offer['device'], 'notebook')
+                    self.assertIn('aprovação no notebook', offer['scope'])
+                    if tool == 'search':
+                        self.assertIn(self.query, offer['scope'])
+                        self.assertIn('DuckDuckGo', offer['scope'])
+                    if tool == 'notes':
+                        self.assertIn('Gnote', offer['scope'])
+                        self.assertIn('sem ler', offer['scope'])
+                    self.pc.launch.assert_not_called()
+                    approval = {'action':'allow', 'ticket':offer['ticket']}
+                    result = self.request('/tools', approval)
+                    self.assertIn('Aguarde autorização', result['result'])
+                    self.request('/tools', approval, 409)
+                    self.wait(lambda: self.pc.snapshot()['demo'] == 'pending')
+                    preview = self.pc.snapshot()
+                    self.assertEqual(preview['tool'], tool)
+                    self.assertEqual(preview['query'], self.query if tool == 'search' else '')
+                    self.assertNotIn('query', self.request('/device'))
+                    self.pc.launch.assert_not_called()
+                    self.pc.decide('allow', request_id=preview['request_id'])
+                    expected = 'running' if tool == 'draft' else 'dispatched'
+                    self.wait(lambda: self.request('/device')['demo'] == expected)
+                    if tool == 'draft':
+                        self.pc.launch.assert_not_called()
+                        self.pc.decide('stop', request_id=preview['request_id'])
+                        self.wait(lambda: self.pad.snapshot()['demo'] == 'stopped')
+                    else:
+                        self.pc.launch.assert_called_once_with(tool, self.query if tool == 'search' else '')
+                    self.pc.launch.reset_mock()
+            model.assert_not_called()
+        rows = self.request('/memory', {'action':'export'})['items']
+        self.assertNotIn(self.query, json.dumps(rows))
+        self.assertFalse(any('http' in row['text'] for row in rows))
+        for name in ('Navegador', 'Busca web', 'Editor', 'Calculadora', 'Gnote', 'Rascunho'):
+            self.assertTrue(any(name in row['text'] for row in rows), name)
+        self.assertTrue(any('encaminhado' in row['result'] for row in rows))
+
+    def test_validation_suggest_gate_and_single_use_permissions(self):
+        self.connect()
+        for tool in self.tools:
+            if tool != 'search':
+                self.request('/tools', {'action':'propose', 'tool':tool, 'query':''}, 400)
+        for body in ({'action':'propose', 'tool':'search'},
+                     {'action':'propose', 'tool':'search', 'query':self.query, 'device':'notebook'},
+                     {'action':'propose', 'tool':'shell'}):
+            self.request('/tools', body, 400)
+        for query in ('', ' space', 'space ', 'a\nb', 'a\u200bb', 'a\u034fb', 'a'*161,
+                      '界'*107, '\ud800', 3, None):
+            self.request('/tools', {'action':'propose', 'tool':'search', 'query':query}, 400)
+        for query in ('a', 'á'*160, '界'*106):
+            self.request('/tools', {'action':'propose', 'tool':'search', 'query':query})
+        self.request('/settings', {'mode':'groq','model':'test','trial_confirmed':True})
+        for tool in self.tools:
+            if tool == 'draft':
+                continue
+            with patch.object(sagi, 'invoke', return_value=tool):
+                self.request('/tools', {'action':'suggest', 'text':'ação sintética'}, 400)
+            self.assertIsNone(self.api.pending_tool)
+        first = self.propose('search')
+        second = self.propose('notes')
+        self.request('/tools', {'action':'allow', 'ticket':first['ticket']}, 409)
+        with self.api.gate:
+            self.request('/tools', {'action':'allow', 'ticket':second['ticket']}, 409)
+        self.request('/tools', {'action':'allow', 'ticket':second['ticket'], 'query':self.query}, 400)
+        self.request('/tools', {'action':'deny', 'ticket':second['ticket']})
+        self.request('/tools', {'action':'allow', 'ticket':second['ticket']}, 409)
+        offer = self.propose('search')
+        with patch.object(sagi, 'elapsed_clock', return_value=10**12):
+            self.request('/tools', {'action':'allow', 'ticket':offer['ticket']}, 409)
+        self.pc.launch.assert_not_called()
+
+    def test_http_session_and_channel_revocation(self):
+        self.connect()
+        host = '127.0.0.1:'+str(self.api.server_port)
+        headers = {'Origin':'http://'+host, 'X-Sagi':self.api.session,
+                   'Content-Type':'application/json', 'X-Sagi-Provider':self.api.provider.label}
+        offer = self.propose('search')
+        approval = {'action':'allow', 'ticket':offer['ticket']}
+        for replacement in ({'Origin':'https://outside.invalid'}, {'X-Sagi':'bad'},
+                            {'Content-Type':'text/plain'}, {'Host':'outside.invalid'}):
+            c = http.client.HTTPConnection(host, timeout=5)
+            try:
+                c.request('POST', '/tools', json.dumps(approval), {**headers, **replacement})
+                response = c.getresponse()
+                self.assertEqual(response.status, 403, response.read())
+            finally:
+                c.close()
+        self.request('/tools', approval, 409, label='outdated provider')
+        self.pc.launch.assert_not_called()
+        channel = self.pad.channel
+        self.pad.stop()
+        self.pad.start('127.0.0.1')
+        self.wait(lambda: self.pad.snapshot()['state'] == 'connected')
+        self.assertIsNot(self.pad.channel, channel)
+        self.request('/tools', approval, 409)
+        self.request('/tools', approval, 409)
+        self.pc.launch.assert_not_called()
+
+    def test_private_history_offline_denied_failure_and_observed_states(self):
+        for tool in self.tools:
+            self.propose(tool, 409)
+        self.assertFalse(self.request('/memory', {'action':'export'})['items'])
+        self.request('/memory', {'action':'logging', 'enabled':True})
+        for tool in self.tools:
+            self.propose(tool, 409)
+        rows = self.request('/memory', {'action':'export'})['items']
+        self.assertEqual(len(rows), len(self.tools))
+        self.assertTrue(all(row['result'] == 'desconectado' for row in rows))
+        self.connect()
+        for tool in self.tools:
+            offer = self.propose(tool)
+            self.request('/tools', {'action':'deny', 'ticket':offer['ticket']})
+        for tool, decision, outcome in (('search', 'deny', 'denied'), ('notes', 'allow', 'failed')):
+            self.pc.launch.return_value = False
+            offer = self.propose(tool)
+            self.request('/tools', {'action':'allow', 'ticket':offer['ticket']})
+            self.wait(lambda: self.pc.snapshot()['demo'] == 'pending')
+            self.pc.decide(decision, request_id=self.pc.snapshot()['request_id'])
+            self.wait(lambda: self.pad.snapshot()['demo'] == outcome)
+        self.api.link.on_trial('done', 'draft')
+        self.api.link.on_trial('expired', 'calculator')
+        rows = self.request('/memory', {'action':'export'})['items']
+        self.assertTrue(any(row['result'] == 'recusada' for row in rows))
+        self.assertTrue(any(row['result'] == 'recusado' for row in rows))
+        self.assertTrue(any('falhou' in row['result'] for row in rows))
+        self.assertTrue(any(row['result'] == 'concluído na janela' for row in rows))
+        self.assertTrue(any(row['result'] == 'expirado' for row in rows))
+        self.assertNotIn(self.query, json.dumps(rows))
+        self.assertNotIn(self.query.encode(), self.api.memory.path.read_bytes())
+
+    def test_dispatch_error_does_not_claim_no_action_or_retry(self):
+        self.connect()
+        self.request('/memory', {'action':'logging', 'enabled':True})
+        offer = self.propose('search')
+        original = self.pad.demo
+        def lost_after_send(*args, **kwargs):
+            original(*args, **kwargs)
+            raise OSError(self.query)
+        with patch.object(self.pad, 'demo', side_effect=lost_after_send) as dispatch:
+            result = self.request('/tools', {'action':'allow', 'ticket':offer['ticket']}, 409)
+            self.request('/tools', {'action':'allow', 'ticket':offer['ticket']}, 409)
+            dispatch.assert_called_once()
+        self.assertNotIn(self.query, json.dumps(result))
+        self.assertIn('não confirmado', result['error'])
+        self.assertNotIn('Nenhuma ação', result['error'])
+        self.assertNotIn('nada aconteceu', result['error'].lower())
+        self.assertNotIn(self.query, json.dumps(self.request('/memory', {'action':'export'})))
+        self.pc.launch.assert_not_called()
+
+    def test_isolated_import_and_standalone_mode(self):
+        code = '''import http.client, importlib.util, json, threading
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('sagi', %r)
+sagi = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sagi)
+with sagi.server(sagi.Provider('offline'), 0) as api:
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    host = '127.0.0.1:'+str(api.server_port)
+    headers = {'Origin':'http://'+host, 'X-Sagi':api.session,
+               'Content-Type':'application/json', 'X-Sagi-Provider':api.provider.label}
+    assert 'companion' not in __import__('sys').modules
+    for body, expected in (({'action':'propose','tool':'sample'}, 200),
+                           ({'action':'propose','tool':'search','query':'sintético'}, 409)):
+        connection = http.client.HTTPConnection(host, timeout=5)
+        connection.request('POST','/tools',json.dumps(body),headers)
+        response = connection.getresponse()
+        assert response.status == expected, (response.status, response.read())
+        response.read()
+        connection.close()
+    api.shutdown()
+print('standalone isolado: OK')
+''' % str(sagi.ROOT/'sagi.py')
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', code], cwd=self.state.parent,
+                                text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('standalone isolado: OK', result.stdout)

@@ -285,7 +285,20 @@ def invoke(api, provider, text):
 
 
 TOOLS = {'sample': ('aparelho local','Criar, ler e descartar exemplo.txt em uma pasta temporária nova da Sagi.'),
-         'draft': ('notebook','Pedir o rascunho de teste na janela Sagi. Exige nova aprovação no notebook.')}
+         'draft': ('notebook','Pedir o rascunho de teste na janela Sagi. Exige nova aprovação no notebook.'),
+         'browser': ('notebook','Pedir abertura do navegador na página inicial do DuckDuckGo. '
+                     'Exige nova aprovação no notebook. Não comprova carregamento.'),
+         'search': ('notebook','Enviar somente o termo aprovado pelo canal autorizado ao notebook e, após '
+                    'aprovação, ao DuckDuckGo no navegador. Exige nova aprovação no notebook. '
+                    'Não comprova carregamento nem resposta da busca.'),
+         'editor': ('notebook','Pedir abertura do aplicativo Editor de Texto, sem selecionar ou ler documentos. '
+                    'Exige nova aprovação no notebook.'),
+         'calculator': ('notebook','Pedir abertura do aplicativo Calculadora, sem argumentos. '
+                        'Exige nova aprovação no notebook.'),
+         'notes': ('notebook','Pedir abertura do aplicativo de notas Gnote, sem selecionar documento e sem ler '
+                   'notas. Não substitui por editor nem instala aplicativos ausentes. Exige nova aprovação no notebook.')}
+NOTEBOOK_LABELS = {'draft':'Rascunho', 'browser':'Navegador', 'search':'Busca web',
+                   'editor':'Editor de Texto', 'calculator':'Calculadora', 'notes':'Gnote'}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -363,20 +376,34 @@ class Handler(BaseHTTPRequestHandler):
                     tool = invoke(api,api.provider,question)
                 except Unavailable as exc:
                     return self.send_data(503,{'error':str(exc)})
-            elif set(body)=={'action','tool'}:
-                tool = body['tool']
+                if tool not in ('sample','draft'):
+                    return self.send_data(400,{'error':'Nenhuma ferramenta permitida corresponde ao pedido.'})
             else:
-                raise ValueError()
+                tool = body.get('tool')
             if not isinstance(tool,str) or tool not in TOOLS:
                 return self.send_data(400,{'error':'Nenhuma ferramenta permitida corresponde ao pedido.'})
+            if action == 'propose' and set(body) != ({'action','tool','query'} if tool == 'search' else {'action','tool'}):
+                raise ValueError()
+            query = body.get('query','')
             channel = None
-            if tool=='draft':
-                if not api.link or api.link.snapshot()['state']!='connected':
-                    return self.send_data(409,{'error':'Notebook desconectado. Nenhuma ação enviada.'})
-                channel = api.link.channel
-            ticket = secrets.token_urlsafe(24)
-            api.pending_tool = ticket,tool,elapsed_clock()+30,channel
             device,scope = TOOLS[tool]
+            if tool in NOTEBOOK_LABELS:
+                if str(ROOT) not in sys.path:
+                    sys.path.insert(0, str(ROOT))
+                from companion import check_action
+                check_action(tool, query)
+                if api.link:
+                    with api.link.lock:
+                        if api.link.snapshot()['state'] == 'connected':
+                            channel = api.link.channel
+                if channel is None:
+                    if api.memory:
+                        api.memory.record(device,scope,'desconectado')
+                    return self.send_data(409,{'error':'Notebook desconectado. Nenhuma ação enviada.'})
+            ticket = secrets.token_urlsafe(24)
+            api.pending_tool = ticket,tool,elapsed_clock()+30,channel,query
+            if tool == 'search':
+                scope += ' Termo exato para aprovação: '+json.dumps(query,ensure_ascii=False)
             return self.send_data(200,{'ticket':ticket,'device':device,'scope':scope})
         if action not in ('allow','deny') or set(body)!={'action','ticket'} or not isinstance(body['ticket'],str):
             raise ValueError()
@@ -384,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
         if not request or not body['ticket'].isascii() or not secrets.compare_digest(request[0],body['ticket']):
             return self.send_data(409,{'error':'Pedido cancelado, já usado ou substituído.'})
         api.pending_tool = None
-        _,tool,deadline,channel = request
+        _,tool,deadline,channel,query = request
         device,scope = TOOLS[tool]
         outcome = 'falhou'
         try:
@@ -394,11 +421,17 @@ class Handler(BaseHTTPRequestHandler):
             elif action=='deny':
                 outcome = 'recusada'
                 result = 'Pedido recusado. Sem permissão ativa.'
-            elif tool=='draft':
+            elif tool in NOTEBOOK_LABELS:
+                if not api.link:
+                    raise ValueError()
                 with api.link.lock:
-                    if channel is None or api.link.channel is not channel:
+                    if (channel is None or api.link.channel is not channel
+                            or api.link.snapshot()['state'] != 'connected'):
                         raise ValueError()
-                    api.link.demo()
+                    if tool == 'draft':
+                        api.link.demo()
+                    else:
+                        api.link.demo(tool, query)
                 outcome = 'solicitada'
                 result = 'Pedido enviado. Aguarde autorização na janela do notebook.'
             else:
@@ -409,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = 'exemplo.txt · '+sample.read(100)
                 outcome = 'executada'
         except (OSError,ValueError):
-            result = 'Destino indisponível ou alterado. Não vou repetir.'
+            result = 'Destino indisponível ou alterado. Resultado não confirmado. Não vou repetir.'
         if api.memory:
             api.memory.record(device,scope,outcome)
         if outcome in ('expirada','falhou'):
@@ -685,8 +718,13 @@ def server(provider, port=8765, estado_local=None, link=None):
         http.memory = Memory(estado_local)
         if link:
             results = {'pending':'pendente','running':'em andamento','done':'concluído na janela',
-                       'expired':'expirado','denied':'recusado','stopped':'interrompido'}
-            link.on_trial = lambda state: http.memory.record('notebook','Rascunho · observado',results[state])
+                       'expired':'expirado','denied':'recusado','stopped':'interrompido',
+                       'dispatched':'encaminhado ao aplicativo; carregamento e resultado não verificados',
+                       'failed':'falhou; resultado não confirmado, não repetir'}
+            def record_trial(state, tool='draft'):
+                if state in results and tool in NOTEBOOK_LABELS:
+                    http.memory.record('notebook',NOTEBOOK_LABELS[tool]+' · observado',results[state])
+            link.on_trial = record_trial
     http.link = link
     http.state_path = Path(estado_local) if estado_local else None
     http.started = elapsed_clock()
