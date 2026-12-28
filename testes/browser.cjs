@@ -128,7 +128,6 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
     if(process.argv.includes('--voice-only')){assert.deepEqual(failures,[]);return}
     await deviceFlow(browser,serverState,failures);
     if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
-    if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
     for (const viewport of [{ width: 1366, height: 900 }, { width: 800, height: 1280 }, { width: 390, height: 844 }]) {
       for (const route of ['/', '/index.html']) {
         const page = await browser.newPage({ viewport });
@@ -486,6 +485,7 @@ async function settingsFlow(browser,serverState,failures){
 }
 
 async function deviceFlow(browser,server,failures){
+  const initialCalls=inferenceCount();
   const page=await browser.newPage({viewport:{width:800,height:1280}});
   page.on('pageerror',error=>failures.push(error.message));
   page.setDefaultTimeout(9000);
@@ -529,7 +529,7 @@ async function deviceFlow(browser,server,failures){
   assert.equal(await el('forget').isVisible(),false);
   await page.keyboard.press('Escape');
   await page.locator('#sprite').click();
-  assert.equal(inferenceCount(),0);
+  assert.equal(inferenceCount(),initialCalls,'pareamento e ferramentas locais não chamam um modelo');
   await page.close();
   console.log('PASS: pareamento TLS em loopback, recusa, reconexão, revogação, demonstração negada, retrato e paisagem.');
 }
