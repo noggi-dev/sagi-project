@@ -1,5 +1,6 @@
 """Notas explícitas e trilha opcional de eventos. Sem cópia do banco de métricas."""
 from contextlib import closing, contextmanager
+from datetime import datetime, time as daytime, timedelta
 import os
 from pathlib import Path
 import re
@@ -10,7 +11,13 @@ import time
 
 APP = 0x5341474D
 KINDS = ('conversa','resumo','preferência','tarefa','decisão','configuração')
-SENSITIVE = re.compile(r'(?i)(?:\b(?:senha|password|token|api[ _-]?key|chave privada|bearer)\b|nvapi-|sk-[a-z0-9_-]{12}|[a-z0-9_-]{40})')
+SENSITIVE = re.compile(r'(?i)(?:\b(?:senha|password|token|api[ _-]?key|chave privada|bearer)\b|nvapi-|gsk_|AIza|sk-[a-z0-9_-]{12}|[a-z0-9_-]{40})')
+BROWSER_TOOLS = {'browser':'Navegador', 'search':'Busca web', 'page':'Página HTTPS', 'files':'Busca em arquivos locais'}
+BROWSER_RESULTS = {
+    'opened':'aba aberta; carregamento e resposta não verificados',
+    'failed':'falhou', 'denied':'recusada', 'offline':'sem conexão',
+    'found':'resultado encontrado', 'empty':'nenhum resultado', 'partial':'resultado parcial',
+}
 
 
 class Conflict(Exception):
@@ -99,9 +106,33 @@ class Memory:
             self.failed = True
 
     def request(self, body, secrets):
-        action = body.get('action')
+        if not isinstance(body,dict) or not isinstance(body.get('action'),str):
+            raise ValueError()
+        action = body['action']
+        if action=='browser':
+            if (set(body) != {'action','tool','outcome'}
+                    or not isinstance(body['tool'],str) or body['tool'] not in BROWSER_TOOLS
+                    or not isinstance(body['outcome'],str) or body['outcome'] not in BROWSER_RESULTS):
+                raise ValueError()
+            tool,outcome = body['tool'],body['outcome']
+            allowed = ('found','empty','partial','failed','denied') if tool=='files' else ('opened','failed','denied')
+            if tool in ('search','page'):
+                allowed += ('offline',)
+            if outcome not in allowed:
+                raise ValueError()
+            self.record('local',BROWSER_TOOLS[tool]+' · relatado pelo navegador',BROWSER_RESULTS[outcome])
+            return {'logging':self.logging, 'failed':self.failed}
+        if action=='yesterday' and set(body) != {'action'}:
+            raise ValueError()
         query = ''
         with self.open() as db:
+            if action=='yesterday':
+                today = datetime.fromtimestamp(time.time()).date()
+                start = datetime.combine(today-timedelta(days=1),daytime.min).timestamp()
+                end = datetime.combine(today,daytime.min).timestamp()
+                items = db.execute('SELECT * FROM notes WHERE at>=? AND at<? ORDER BY id DESC LIMIT 30',
+                                   (start,end))
+                return {'items':[dict(item) for item in items], 'logging':self.logging, 'failed':self.failed}
             if action=='search' and set(body)=={'action','query'} and isinstance(body['query'],str) and len(body['query'])<=100:
                 query = body['query'].casefold()
             elif action=='logging' and set(body)=={'action','enabled'} and type(body['enabled']) is bool:
