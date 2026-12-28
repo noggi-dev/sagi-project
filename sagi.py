@@ -123,9 +123,13 @@ SUGGESTED = {'openrouter': ('openrouter/free',), 'ollama': MODELS, 'gemini': ('g
              'nvidia': (NVIDIA_MODEL,'nvidia/nemotron-3.5-bolt-e4b'), 'groq': ()}
 
 
-def validate_model(mode, model):
+def validate_model(mode, model, keys=()):
     if not isinstance(model, str) or not 1 <= len(model) <= 128 or '..' in model:
         raise ValueError('ID inválido.')
+    configured = [os.getenv(mode.upper()+'_API_KEY') for mode in ENDPOINTS]
+    if (any(isinstance(key, str) and key and key in model for key in (*configured, *keys))
+            or re.search(r'nvapi-|gsk_|AIza|sk-', model, re.IGNORECASE)):
+        raise ValueError('ID inválido: remova possíveis credenciais.')
     if mode == 'nvidia':
         return validate_nvidia_model(model)
     if mode == 'ollama' and model in MODELS:
@@ -144,7 +148,7 @@ class Provider:
                 raise ValueError('Este modo não aceita modelo.')
         else:
             default = {'openrouter':'openrouter/free','nvidia':NVIDIA_MODEL,'ollama':MODELS[1]}.get(mode)
-            model = validate_model(mode, default if model is None else model)
+            model = validate_model(mode, default if model is None else model, (key,))
         if mode == 'nvidia':
             key = os.getenv('NVIDIA_API_KEY') if key is None else key
             if key is not None and (not isinstance(key, str) or not key
@@ -427,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
             mode = body['mode']
             if not isinstance(mode,str):
                 raise ValueError()
-            model = validate_model(mode,body['model'])
+            model = validate_model(mode,body['model'], (api.private_key, *api.keys.values()))
             saved = api.profiles[mode]
             if body['action']=='remove':
                 if (api.provider.mode,api.provider.model)==(mode,model):
@@ -451,6 +455,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(400, {'error': 'Confira a chave: use de 16 a 512 caracteres ASCII sem espaços.'})
             if self.server.provider.mode == 'nvidia':
                 return self.send_data(409, {'error': 'Aplique o modo offline antes de trocar ou remover a chave.'})
+            models = [self.server.provider.model,
+                      *(model for saved in self.server.profiles.values() for model in saved)]
+            if key and any(model and key in model for model in models):
+                raise ValueError()
             self.server.private_key = key
         else:
             if body == {'mode': 'offline'}:
@@ -458,7 +466,8 @@ class Handler(BaseHTTPRequestHandler):
             elif (set(body) == {'mode', 'model', 'trial_confirmed'} and isinstance(body['mode'],str) and body['mode'] in ENDPOINTS
                   and body['trial_confirmed'] is True):
                 mode = body['mode']
-                model = validate_model(mode, body['model'])
+                model = validate_model(mode, body['model'],
+                                       (self.server.private_key, *self.server.keys.values()))
                 key = self.server.private_key if mode=='nvidia' else self.server.keys.get(mode)
                 if mode!='ollama' and (not isinstance(key,str) or not re.fullmatch(r'[!-~]+',key)):
                     return self.send_data(503, {'error':f'Chave {NAMES[mode]} ausente ou inválida no servidor.'})

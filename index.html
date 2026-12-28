@@ -680,15 +680,15 @@ function showKeyState(data){
 }
 function setSettingsStatus(message){$('settingsStatus').textContent=message}
 async function loadSettings(){
- if(!settingsEnabled||!lab||document.hidden||settingsRequest||settingsBusy||$('nvidiaKey').value)return;
+ if(!settingsEnabled||(!lab&&$('entry').hidden)||document.hidden||settingsRequest||settingsBusy||$('nvidiaKey').value)return;
  $('settings').hidden=false;$('keyStatus').textContent='';setSettingsStatus('Carregando configuração…');
  const serial=++settingsSerial,controller=new AbortController();settingsRequest=controller;
  const timeout=setTimeout(()=>controller.abort(),8000);
  try{
   const response=await fetch('/settings',{headers:{'X-Sagi':'1'},signal:controller.signal});
-  if(serial!==settingsSerial||!lab||document.hidden)return;
+  if(serial!==settingsSerial||(!lab&&$('entry').hidden)||document.hidden)return;
   if(!response.ok){if(response.status===403)setSettingsStatus('Sessão reiniciada. Recarregue a página; nenhuma escolha foi enviada.');else setSettingsStatus('Configuração indisponível. Arquivo offline não altera o servidor.');return}
-  const data=await response.json();if(serial!==settingsSerial||!lab||document.hidden)return;
+  const data=await response.json();if(serial!==settingsSerial||(!lab&&$('entry').hidden)||document.hidden)return;
   $('settingsActive').textContent='Ativo confirmado: '+data.label;
   $('provider').textContent=data.label;activeBackend=data.label;
   showKeyState(data);configureProviders(data);
@@ -750,7 +750,7 @@ async function submitSettings(body){
 }
 window.addEventListener&&window.addEventListener('pagehide',stopSettings);
 $('settingsTalk').addEventListener('click',()=>{if(settingsBusy||busy)return;scene(false);typeHere()});
-window.addEventListener&&window.addEventListener('focus',()=>{if(lab&&!$('settings').contains(document.activeElement))loadSettings()});
+window.addEventListener&&window.addEventListener('focus',()=>{if((lab&&!$('settings').contains(document.activeElement))||!$('entry').hidden)loadSettings()});
 $('settings').addEventListener('pointerdown',event=>event.stopPropagation());
 $('settings').addEventListener('pointerup',event=>event.stopPropagation());
 $('settings').addEventListener('keydown',event=>event.stopPropagation());
@@ -894,7 +894,7 @@ const backend=''; // SAGI_PROVIDER
 const settingsEnabled=false; // SAGI_SETTINGS
 $('toolPanel').hidden=!settingsEnabled;
 if(!settingsEnabled){$('settings').hidden=false;$('settingsForm').hidden=true;$('settingsActive').textContent='Arquivo offline: abra esta página pelo servidor local para ver e alterar o modelo.'}
-let activeBackend=backend;
+let activeBackend=backend,entryBackend=backend;
 let settingsRequest=null, settingsSerial=0, settingsBusy=false;
 let busy=false;
 function hideEntry(){
@@ -909,14 +909,15 @@ function typeHere(){
  if(busy)return;
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  cancelVoice();notice('',1);
- $('entry').hidden=false;
- $('route').textContent=activeBackend?'Texto para '+activeBackend:'Modo offline · comandos como “abrir painel”';
+ $('entry').hidden=false;entryBackend=activeBackend;
+ $('route').textContent=entryBackend?'Texto para '+entryBackend:'Modo offline · comandos como “abrir painel”';
  $('question').focus();
 }
 $('entry').addEventListener('submit',e=>{
  e.preventDefault();
  const text=$('question').value.trim();
- const note=attachment;hideEntry();$('question').value='';
+ const note=attachment,recipient=entryBackend;hideEntry();$('question').value='';
+ if(text&&recipient!==activeBackend){notice('Modelo/provedor alterado durante a revisão. Nada enviado. Abra uma nova revisão para confirmar o destinatário.',10000);return}
  if(text)command(text,note);
 });
 if(backend){
@@ -971,6 +972,7 @@ function cancelVoice(){
  report();if(!busy&&$('entry').hidden)resetSleep();
 }
 function listen(){
+ if(lab)scene(false);
  stopSpeech();
  clearTimeout(sleepTimer);sleepTimer=null;sleeping=false;avatarEvent='idle';
  if(busy){notice('Ainda estou pensando…');return}
@@ -1061,7 +1063,7 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Enter'||e.key===' ')&&e.target!==$('metricsSummary')){e.preventDefault();tap()}
 });
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
+ if(document.hidden){if(busy){requestId++;chatController?.abort();chatController=null;busy=false}clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('useLast').hidden=true;$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
  else{frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};

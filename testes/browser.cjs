@@ -123,7 +123,8 @@ const transforms = page => page.evaluate(() => ['head', 'torso', 'mouth', 'wingL
   try {
     if(process.argv.includes('--settings-only')){await settingsFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
     if(process.argv.includes('--memory-only')){await memoryFlow(browser,serverState,failures);assert.deepEqual(failures,[]);return}
-    await voiceFlow(browser,serverState,failures);
+    const voiceServer=await startServer();
+    try{await voiceFlow(browser,voiceServer,failures)}finally{await stopServer(voiceServer.child)}
     if(process.argv.includes('--voice-only')){assert.deepEqual(failures,[]);return}
     await deviceFlow(browser,serverState,failures);
     if(process.argv.includes('--devices-only')){assert.deepEqual(failures,[]);return}
@@ -560,7 +561,7 @@ async function voiceFlow(browser,server,failures){
  const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});p.setDefaultTimeout(5000);
  p.on('pageerror',e=>failures.push(e.message));
  await p.addInitScript(()=>{
-  window.SpeechRecognition=class {start(){window.mockMic=this;this.onstart()}abort(){this.onend()}};
+  window.SpeechRecognition=class {start(){window.mockMicStarts=(window.mockMicStarts||0)+1;window.mockMic=this;this.onstart()}abort(){this.onend()}};
   window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
   Object.defineProperty(window,'speechSynthesis',{value:{getVoices(){return [{lang:'pt-BR',localService:false},{lang:'pt-BR',localService:true}]},addEventListener(){},speak(u){window.mockOut=u;u.onstart()},cancel(){window.mockOut=null}}});
  });
@@ -586,6 +587,25 @@ async function voiceFlow(browser,server,failures){
   await p.locator('#settingsApply').scrollIntoViewIfNeeded();assert(await p.locator('#settingsApply').isVisible());
   const apply=await p.locator('#settingsApply').boundingBox();assert(apply.x>=0&&apply.x+apply.width<=width&&apply.height>=44);
  }
+ await p.setViewportSize({width:800,height:400});
+ for(const gesture of ['keyboard','hold']){
+  await p.locator('#forgetVoice').click();await p.locator('#sprite').focus();
+  const starts=await p.evaluate(()=>window.mockMicStarts||0);
+  const listen=async()=>{
+   if(gesture==='keyboard')await p.keyboard.press('v');
+   else{const box=await p.locator('#sprite').boundingBox();await p.mouse.move(box.x+box.width/2,box.y+box.height/2);await p.mouse.down();await p.waitForTimeout(700);await p.mouse.up()}
+  };
+  await listen();
+  assert.equal(await p.locator('#lab').getAttribute('aria-hidden'),'true');
+  await p.waitForFunction(()=>{const e=document.getElementById('caption'),s=getComputedStyle(e);return s.display!=='none'&&s.visibility==='visible'&&Number(s.opacity)===1});
+  assert.match(await p.locator('#caption').textContent(),/navegador pode enviar áudio.*servidor/s);
+  const box=await p.locator('#caption').boundingBox();assert(box&&box.width>0&&box.height>0&&box.y>=0&&box.y+box.height<=400);
+  assert.equal(await p.evaluate(()=>window.mockMicStarts||0),starts,'aviso visível antes de iniciar microfone');
+  assert.equal(await p.locator('#micIndicator').isVisible(),false);
+  await listen();assert.equal(await p.evaluate(()=>window.mockMicStarts),starts+1);
+  await p.locator('#micIndicator').click();await p.locator('#sprite').focus();await p.keyboard.press('h');
+ }
+ await p.locator('#forgetVoice').click();
  await p.setViewportSize({width:390,height:844});await p.locator('#speakReplies').check();await p.locator('#sprite').click();
  await p.keyboard.press('v');await p.keyboard.press('v');await p.locator('#micIndicator').waitFor();
  await p.evaluate(()=>window.mockMic.onerror({error:'not-allowed'}));assert.match(await p.locator('#caption').textContent(),/negada/);
@@ -605,5 +625,59 @@ async function voiceFlow(browser,server,failures){
  assert.equal(sent,1);assert.match(await p.locator('#caption').textContent(),/revisada/);
  await p.locator('#muteSpeech').tap();assert.equal(await p.locator('#speakReplies').isChecked(),false);await p.locator('#sprite').focus();
  await p.keyboard.press('v');await p.locator('#micIndicator').tap();assert.equal(await p.locator('#micIndicator').isVisible(),false);
- await p.close();console.log('PASS: navegação por clique/teclado em quatro tamanhos, avatar sem overflow, cancelamento limpa transcrição, reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede e permissão.');
+ await p.keyboard.press('h');
+ await p.waitForFunction(()=>/^(Modo offline\.|Modelo ativo confirmado)/.test(document.getElementById('settingsStatus').textContent));
+ const choose=async(page,model)=>{
+  await page.locator('#settingsMode').selectOption('groq');await page.locator('#settingsModel').selectOption('custom');
+  await page.locator('#settingsCustom').fill(model);await page.locator('#trialConfirmed').check();await page.locator('#settingsApply').click();
+  await page.waitForFunction(value=>document.getElementById('settingsActive').textContent.includes(value),model);
+ };
+ await choose(p,'voice-review-one');await p.locator('#settingsTalk').click();
+ const other=await browser.newPage();other.setDefaultTimeout(5000);other.on('pageerror',e=>failures.push(e.message));
+ try{
+  await other.goto(`http://127.0.0.1:${server.port}/`);await other.keyboard.press('h');
+  await other.waitForFunction(()=>document.getElementById('settingsActive').textContent.includes('voice-review-one'));
+  const typedRoute=await p.locator('#route').textContent(),beforeTyped=sent,beforeInference=inferenceCount();
+  await p.locator('#question').fill('revisão digitada não enviada');await choose(other,'voice-review-two');
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(()=>document.getElementById('provider').textContent.includes('voice-review-two'));
+  assert.equal(await p.locator('#route').textContent(),typedRoute,'refresh não troca destinatário exibido na revisão');
+  await p.locator('#question').press('Enter');assert.match(await p.locator('#caption').textContent(),/alterado durante a revisão.*Nada enviado/);
+  assert.equal(sent,beforeTyped);assert.equal(inferenceCount(),beforeInference);
+  const review=async text=>{await p.locator('#sprite').focus();await p.keyboard.press('v');await p.evaluate(transcript=>window.mockMic.onresult({results:[[{transcript}]]}),text);await p.locator('#sendVoice').waitFor()};
+  await review('revisão de voz antiga');assert.match(await p.locator('#route').textContent(),/voice-review-two/);
+  await choose(other,'voice-review-three');
+  const rejected=p.waitForResponse(r=>r.url().endsWith('/chat'));
+  await p.locator('#question').press('Enter');const response=await rejected;
+  assert.equal(response.status(),409);assert.match(response.request().headers()['x-sagi-provider'],/voice-review-two/);
+  await p.waitForFunction(()=>document.getElementById('caption').textContent.includes('outra aba'));
+  assert.equal(sent,beforeTyped+1);assert.equal(inferenceCount(),beforeInference,'servidor recusa aba antiga sem inferência');
+  await review('revisão de voz com refresh');const voiceRoute=await p.locator('#route').textContent();
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(()=>document.getElementById('provider').textContent.includes('voice-review-three'));
+  assert.equal(await p.locator('#route').textContent(),voiceRoute);
+  await p.locator('#sendVoice').tap();assert.match(await p.locator('#caption').textContent(),/alterado durante a revisão.*Nada enviado/);
+  assert.equal(sent,beforeTyped+1);assert.equal(inferenceCount(),beforeInference);
+ }finally{await other.close()}
+ await p.locator('#sprite').focus();await p.keyboard.press('h');await p.locator('#panelNav a[href="#voice"]').click();await p.locator('#speakReplies').check();
+ await p.locator('#settingsTalk').click();await p.keyboard.press('Escape');
+ const beforeDelay=sent,beforeDelayInference=inferenceCount(),delayRequest=p.waitForRequest(r=>r.url().endsWith('/chat'));
+ await postQuestion(p,'delay');await delayRequest;await p.waitForTimeout(150);
+ assert.equal(inferenceCount(),beforeDelayInference+1,'resposta atrasada já está em processamento');
+ await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))});
+ await p.waitForTimeout(2300);
+ await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'))});
+ assert.equal(sent,beforeDelay+1,'ocultar cancela sem retry');assert.equal(await p.evaluate(()=>window.mockOut),null);
+ assert.doesNotMatch(await p.locator('#caption').textContent(),/delay|Resposta simulada/);
+ await p.locator('#sprite').focus();await p.keyboard.press('h');await p.locator('#notes').waitFor();
+ await p.locator('#editTitle').click();assert.equal(await p.locator('#useLast').isVisible(),false,'resposta atrasada não restaura última conversa');
+ await p.locator('#settingsTalk').click();await p.locator('#question').fill('conversa após ocultar');await p.locator('#question').press('Enter');
+ await p.waitForFunction(()=>window.mockOut?.text.includes('conversa após ocultar'));
+ assert.equal(sent,beforeDelay+2);assert.match(await p.locator('#caption').textContent(),/conversa após ocultar/);
+ await p.locator('#stopSpeech').click();await p.locator('#sprite').focus();await p.keyboard.press('h');
+ await p.locator('#useLast').waitFor();await p.locator('#useLast').click();
+ assert.match(await p.locator('#noteText').inputValue(),/conversa após ocultar/);assert.doesNotMatch(await p.locator('#noteText').inputValue(),/delay/);
+ await p.locator('#settingsMode').selectOption('offline');await p.locator('#settingsApply').click();
+ await p.waitForFunction(()=>document.getElementById('settingsStatus').textContent.includes('Modo offline aplicado'));
+ await p.close();console.log('PASS: navegação por clique/teclado em quatro tamanhos, avatar sem overflow, cancelamento limpa transcrição, reconhecimento simulado, revisão, síntese local simulada, parada, mudo, rede, permissão, aviso paisagem, destinatário fixo, 409 entre abas e cancelamento oculto sem retry.');
 }
