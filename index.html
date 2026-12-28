@@ -512,9 +512,11 @@ function showDevice(data){
  $('forget').hidden=!data.paired;
  const demo=({pending:'Pedido enviado. Aprove ou recuse no notebook.',running:'Demonstração ativa · pare no notebook.',stopped:'Interrompida localmente.',denied:'Pedido recusado.',expired:'Pedido expirado.',done:'Concluída. Permissão encerrada.'})[data.demo];
  if(data.demo==='done'&&$('demoState').dataset.state!=='done')joy=now()+1300;
- $('demoState').dataset.state=data.demo;
- $('demoState').textContent=notebookTools[data.tool]?notebookStatus(data.tool,data.demo):'Rascunho de teste: '+(demo||'sem autorização. O pedido envia apenas uma solicitação de texto fixo à janela da Sagi.');
  updateNotebook(data);
+ const tracking=notebookRequest&&['sending','pending'].includes(notebookRequest.phase);
+ const unconfirmed=notebookUnconfirmed||(data.state!=='connected'&&notebookTools[data.tool]&&data.demo==='failed'?notebookStatus(data.tool,'unconfirmed'):'');
+ $('demoState').dataset.state=unconfirmed?'unconfirmed':tracking?'pending':data.demo;
+ $('demoState').textContent=unconfirmed||(tracking?notebookStatus(notebookRequest.tool,'pending'):notebookTools[data.tool]?notebookStatus(data.tool,data.demo):'Rascunho de teste: '+(demo||'sem autorização. O pedido envia apenas uma solicitação de texto fixo à janela da Sagi.'));
  $('demoRequest').hidden=!connected||['pending','running'].includes(data.demo);
 }
 function pauseDevice(){clearTimeout(deviceTimer);if(deviceController)deviceController.abort();deviceController=null;devicePending=false}
@@ -565,33 +567,35 @@ $('approve').addEventListener('click',()=>device('confirm',{code:$('pairCode').t
 $('disconnect').addEventListener('click',()=>device('disconnect'));
 $('forget').addEventListener('click',()=>{if(window.confirm('Esquecer o notebook e exigir novo pareamento?'))device('forget')});
 $('demoRequest').addEventListener('click',()=>toolAction({action:'propose',tool:'draft'}));
-let activeTicket='',toolExpiry,toolWaiting=false,toolSerial=0,notebookRequest=null;
+let activeTicket='',toolExpiry,toolWaiting=false,toolSerial=0,notebookRequest=null,notebookTimer,notebookUnconfirmed='';
 const notebookTools={browser:'navegador, página inicial https://duckduckgo.com/',search:'busca no DuckDuckGo',editor:'Editor de Texto',calculator:'Calculadora',notes:'Gnote, aplicativo de notas, sem selecionar ou ler documentos'};
 function notebookStatus(tool,state){
  const target='Destino: notebook · '+notebookTools[tool]+'. ';
- const result={pending:'Pedido enviado. Aguarde aprovação ou recusa no notebook; abertura não confirmada.',denied:'Pedido recusado no notebook. Sem autorização ativa.',expired:'Pedido expirado. Sem autorização ativa.',failed:'Falha no notebook: não foi possível encaminhar ao aplicativo. Ele pode estar ausente ou indisponível; nada será instalado.',dispatched:'Pedido encaminhado ao aplicativo pelo notebook. Não confirmei que abriu, carregou a página ou retornou resultados.',stopped:'Pedido interrompido. Sem autorização ativa.'};
+ const result={unconfirmed:'Resultado não confirmado. Execução no notebook indeterminada.',pending:'Pedido enviado. Aguarde aprovação ou recusa no notebook; abertura não confirmada.',denied:'Pedido recusado no notebook. Sem autorização ativa.',expired:'Pedido expirado. Sem autorização ativa.',failed:'Falha no notebook: não foi possível encaminhar ao aplicativo. Ele pode estar ausente ou indisponível; nada será instalado.',dispatched:'Pedido encaminhado ao aplicativo pelo notebook. Não confirmei que abriu, carregou a página ou retornou resultados.',stopped:'Pedido interrompido. Sem autorização ativa.'};
  return target+(result[state]||'Sem autorização ativa.')+' Não vou repetir automaticamente.';
 }
 function failNotebook(reason){
  if(!notebookRequest)return;
  const tool=notebookRequest.tool;notebookRequest=null;clearTool();
- $('toolResult').textContent='Destino: notebook · '+notebookTools[tool]+'. '+reason+' Nenhuma ação executada neste aparelho. Execução no notebook não confirmada. Não vou repetir automaticamente.';
+ notebookUnconfirmed='Destino: notebook · '+notebookTools[tool]+'. '+reason+' Nenhuma ação executada neste aparelho. Resultado não confirmado. Execução no notebook não confirmada. Não vou repetir automaticamente.';
+ $('toolResult').textContent=$('demoState').textContent=notebookUnconfirmed;$('demoState').dataset.state='unconfirmed';
 }
 function updateNotebook(data){
  if(!notebookRequest)return;
  if(data.state!=='connected'){failNotebook('Notebook desconectado; autorização encerrada.');return}
  if(notebookRequest.phase!=='pending')return;
+ if(notebookRequest.id&&typeof data.request_id==='string'&&data.request_id&&data.request_id!==notebookRequest.id&&data.demo==='idle'){failNotebook('Vínculo alterado; acompanhamento do pedido anterior encerrado.');return}
  if(!notebookRequest.id||data.request_id!==notebookRequest.id||data.tool!==notebookRequest.tool)return;
  $('toolResult').textContent=notebookStatus(data.tool,data.demo);
- if(['denied','expired','failed','dispatched','stopped'].includes(data.demo))notebookRequest=null;
+ if(['denied','expired','failed','dispatched','stopped'].includes(data.demo)){clearTimeout(notebookTimer);notebookRequest=null}
 }
 function clearTool(){
- clearTimeout(toolExpiry);toolSerial++;activeTicket='';$('toolConsent').hidden=true;notebookRequest=null;
+ clearTimeout(toolExpiry);clearTimeout(notebookTimer);toolSerial++;activeTicket='';$('toolConsent').hidden=true;notebookRequest=null;
 }
 async function toolAction(body){
  if(toolWaiting||!settingsEnabled||!lab||document.hidden)return;
  const pending=notebookRequest;
- clearTool();const serial=toolSerial;toolWaiting=true;
+ clearTool();notebookUnconfirmed='';const serial=toolSerial;toolWaiting=true;
  if(body.action==='propose')notebookRequest=notebookTools[body.tool]?{tool:body.tool,phase:'proposing'}:null;
  else if(body.action==='allow'&&pending){notebookRequest=pending;notebookRequest.phase='sending'}
  else if(body.action==='deny')notebookRequest=null;
@@ -616,11 +620,13 @@ async function toolAction(body){
     if(notebookRequest){
      if(typeof data.request_id!=='string'||!data.request_id){failNotebook('Identificador do pedido não confirmado.');return}
      notebookRequest.id=data.request_id;notebookRequest.phase='pending';
+     const tracking=notebookRequest;
+     notebookTimer=setTimeout(()=>{if(notebookRequest===tracking)failNotebook('Tempo de acompanhamento esgotado; autorização encerrada.');},45000);
     }
     joy=now()+950;pauseDevice();device();
    }
   }
-  if(memoryEnabled)memoryAction();
+  if(memoryEnabled&&memoryRequested)memoryAction();
  }catch(e){
   if(serial!==toolSerial)return;
   if(notebookRequest)failNotebook(e.name==='AbortError'?'Pedido sem confirmação; conexão indisponível ou tempo esgotado.':e.message);
@@ -809,10 +815,12 @@ $('panelNav').addEventListener('click',event=>{
  const link=event.target.closest('a');if(!link)return;
  event.preventDefault();
  const target=$(link.getAttribute('href').slice(1));
+ if(target===$('memory')&&!memoryRequested)memoryAction();
  target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
 });
 function scene(open,search=false,loadMemory=true){
  if(!open){clearTool();clearFileSearch();$('toolResult').textContent='Sem autorização ativa.'}
+ memoryRequested=open&&loadMemory;
  lab=open; sleeping=false;resetSleep();setAvatarEvent(open?'panel-open':'panel-close');
  document.body.classList.toggle('lab',open);
  attr('lab','aria-hidden',!open);
@@ -886,7 +894,7 @@ function animate(t){
 }
 const monitoring=false; // SAGI_METRICS
 const memoryEnabled=false; // SAGI_MEMORY
-let editing=null,lastTurn='',attachment=null,notesBusy=false,memoryFilter='',notesController=null,notesSerial=0,notesReading=false;
+let editing=null,lastTurn='',attachment=null,notesBusy=false,memoryFilter='',notesController=null,notesSerial=0,notesReading=false,memoryRequested=false;
 function setMemoryFilter(filter){
  memoryFilter=filter;$('noteList').textContent='';
  $('memoryFilter').textContent=filter==='yesterday'?'Filtro: ontem · dia civil anterior neste servidor · até 30 registros.':'Busca normal · até 30 registros.';
@@ -926,6 +934,7 @@ function renderNote(row){
 }
 async function memoryAction(body=memoryFilter==='yesterday'?{action:'yesterday'}:{action:'search',query:$('searchNotes').value||''}){
  if(!memoryEnabled)return;
+ memoryRequested=true;
  const reading=['search','yesterday'].includes(body.action);
  if(notesBusy&&!notesReading){$('memoryInfo').textContent='Aguarde a gravação terminar antes de consultar.';return}
  if(notesController)notesController.abort();
@@ -970,12 +979,12 @@ const backend=''; // SAGI_PROVIDER
 const settingsEnabled=false; // SAGI_SETTINGS
 $('toolPanel').hidden=!settingsEnabled;
 if(!settingsEnabled){$('settings').hidden=false;$('settingsForm').hidden=true;$('settingsActive').textContent='Arquivo offline: abra esta página pelo servidor local para ver e alterar o modelo.'}
-let activeBackend=backend,entryBackend=backend;
+let activeBackend=backend,entryBackend=backend,voiceAction=false;
 let settingsRequest=null, settingsSerial=0, settingsBusy=false;
 let busy=false;
 function hideEntry(){
  if(!$('sendVoice').hidden)$('question').value='';
- $('sendVoice').hidden=true;
+ $('sendVoice').hidden=true;voiceAction=false;
  attachment=null;
  $('entry').hidden=true;$('question').blur();resetSleep();
 }
@@ -989,11 +998,20 @@ function typeHere(){
  $('route').textContent=entryBackend?'Texto para '+entryBackend:'Modo offline · comandos como “abrir painel”';
  $('question').focus();
 }
+function updateVoiceRoute(){
+ if($('sendVoice').hidden)return;
+ const action=routeAction($('question').value);
+ if(action)voiceAction=true;
+ $('route').textContent='Transcrição · revise antes de '+(action?'confirmar ação · destino: '+(action.destination==='notebook'?'notebook':action.destination==='tablet'?'tablet':'este aparelho'):'enviar a '+(entryBackend||'modo offline'));
+}
+$('question').addEventListener('input',updateVoiceRoute);
 $('entry').addEventListener('submit',e=>{
  e.preventDefault();
  const text=$('question').value.trim();
+ const toModel=!$('sendVoice').hidden&&voiceAction&&!routeAction(text);
  const note=attachment,recipient=entryBackend;hideEntry();$('question').value='';
  if(text&&recipient!==activeBackend){notice('Modelo/provedor alterado durante a revisão. Nada enviado. Abra uma nova revisão para confirmar o destinatário.',10000);return}
+ if(text&&toModel&&recipient&&!window.confirm('A transcrição deixou de ser uma ação local. Enviar esta pergunta para '+recipient+'? O texto será enviado ao modelo.')){notice('Envio cancelado. Nada enviado ao modelo.',7000);return}
  if(text)command(text,note);
 });
 if(backend){
@@ -1037,11 +1055,14 @@ function routeAction(phrase){
  const place='(?:no (?:meu )?(?:notebook|computador)|no tablet|aqui|neste aparelho)';
  const prefix=text.match(new RegExp('^('+place+')[,;:]?\\s+','iu'));
  const suffix=text.match(new RegExp('\\s+('+place+')[.!?]*$','iu'));
- const places=[prefix?.[1],suffix?.[1]].filter(Boolean).map(value=>/notebook|computador/iu.test(value)?'notebook':/tablet/iu.test(value)?'tablet':'local');
- const conflict=new Set(places).size>1;
- const destination=places[0]||'local';
+ const places=[prefix?.[1],suffix?.[1]].filter(Boolean);
  if(suffix)text=text.slice(0,suffix.index).trim();
  if(prefix)text=text.slice(prefix[0].length).trim();
+ const immediate=text.match(new RegExp('^((?:pesquise|pesquisa|pesquisar|busque|buscar)\\s+)('+place+')(?:[,:]\\s*|\\s+|(?=[.!?]*$))','iu'));
+ if(immediate){places.push(immediate[2]);text=immediate[1]+text.slice(immediate[0].length)}
+ const destinations=places.map(value=>/notebook|computador/iu.test(value)?'notebook':/tablet/iu.test(value)?'tablet':'local');
+ const conflict=new Set(destinations).size>1;
+ const destination=destinations[0]||'local';
  const plain=actionText(text).replace(/[.!?]+$/,'').trim();
  const intent=plain.replace(/^(?:(?:eu )?quero (?:que (?:voce|a sagi) )?|(?:voce )?pode(?:ria)?\s+)/u,'');
  let action=null;
@@ -1103,6 +1124,8 @@ function clearFileSearch(){
 }
 function runFileSearch(query){
  clearFileSearch();lastTurn='';attachment=null;$('useLast').hidden=true;
+ memoryRequested=false;notesSerial++;notesController?.abort();notesController=null;notesBusy=notesReading=false;
+ $('noteList').textContent='';$('notes').hidden=true;$('memoryInfo').textContent='Memória não consultada nesta busca de arquivos. Abra Memória para consultar.';
  // Abrir o painel não deve consultar ou exibir memórias para procurar arquivos.
  if(!lab)scene(true,false,false);
  $('localFiles').hidden=false;$('localFiles').scrollIntoView({block:'start'});
@@ -1192,8 +1215,8 @@ function command(phrase,note=null,fromVoice=false){
  else if(/^(dorme|dormir|descansa|descansar)$/.test(s)){sleeping=true;setAvatarEvent('sleep');notice('Zzz…',1300)}
  else if(/^(acorda|acordar|oi|ola|sagi|bom dia)$/.test(s)){sleeping=false;resetSleep();setAvatarEvent('wake');reply('Oi! Tô aqui.')}
  else if(fromVoice&&(activeBackend||(action&&!action.error))){
-  typeHere();$('route').textContent='Transcrição · revise antes de '+(action?'confirmar qualquer ação local':'enviar a '+activeBackend);
-  $('question').value=phrase.slice(0,700);$('sendVoice').hidden=false;
+  typeHere();voiceAction=!!action;
+  $('question').value=phrase.slice(0,700);$('sendVoice').hidden=false;updateVoiceRoute();
  }
  else if(action)runBrowserAction(action);
  else if(activeBackend)ask(phrase,false,note);
@@ -1297,7 +1320,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){if(filePicker){$('fileQuery').value='';$('fileResults').textContent=''}else clearFileSearch();if(busy){requestId++;chatController?.abort();chatController=null;busy=false}clearTool();$('toolText').value='';$('toolResult').textContent='Sem autorização ativa.';stopSpeech();if(!$('sendVoice').hidden){$('question').value='';hideEntry()}attachment=null;lastTurn='';$('useLast').hidden=true;$('noteList').textContent='';pauseDevice();stopMetrics();stopSettings();clearInterval(reportTimer);reportTimer=null;clearTimeout(holdTimer);clearTimeout(noteTimeout);clearTimeout(sleepTimer);press=null;cancelVoice();notice('',1);if(rafId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(rafId);rafId=null}
- else{if(fileResume)fileResume();frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
+ else{if(fileResume)fileResume();frames=0;sample=now();frameTime=0;resetSleep();reportTimer=setInterval(report,1000);if(lab){startMetrics();loadSettings();if(memoryEnabled&&memoryRequested)memoryAction()}device();if(!rafId)rafId=requestAnimationFrame(animate)}
 });
 const motionChanged=e=>{reduce=e.matches;frames=0;frameTime=0};
 if(motionQuery.addEventListener)motionQuery.addEventListener('change',motionChanged);
