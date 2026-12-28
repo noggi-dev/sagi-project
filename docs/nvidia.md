@@ -14,7 +14,9 @@ Na consulta à [lista pública de modelos](https://integrate.api.nvidia.com/v1/m
 
 ## Trial e limites
 
-Build.NVIDIA identifica o endpoint como **Free Endpoint** e publica até **40 requests por minuto** e **10.000 por dia**. Quotas podem variar por modelo/conta, mudar ou sofrer throttling. Isso descreve disponibilidade de avaliação, não garante gratuidade permanente nem uso de produção. Os [termos NVIDIA API Trial](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) restringem trial a avaliação interna; confirmar na própria conta créditos, acesso, termos vigentes e qualquer custo antes de ativar. Não habilitar cobrança nem tratar o endpoint como serviço de produção gratuito.
+Na consulta pública de **28/12/2026**, Lightning e Bolt E4B mantinham **Free Endpoint Available**. Os números **40 requests por minuto** e **10.000 por dia**, registrados anteriormente nesta documentação, **não foram reconfirmados**; não representam cota garantida. A FAQ tentada em `docs.api.nvidia.com/nim/docs/api-trial-faq` retornou 404. Limites podem variar por modelo/conta, mudar ou sofrer throttling; nenhuma conta ou cota pessoal foi validada.
+
+Os [termos NVIDIA API Trial](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) restringem trial a teste e **avaliação interna, não produção**, com créditos, limites e eventual contratação separada. §3.3 permite coleta de entradas/saídas para melhorar produtos, inclusive modelos, logs de segurança e compartilhamento com prestadores para essa finalidade. Não há garantia de retenção zero; use somente conteúdo sintético, sem dados pessoais, sensíveis ou segredos. Confirmar créditos, acesso, termos e qualquer custo na conta antes de ativar. Não habilitar cobrança nem tratar avaliação como gratuidade permanente. A consulta foi documental, sem inferência; não exigiu troca de endpoint ou modelo demonstrada. [Condições de dados dos demais provedores](privacy.md#condições-públicas-dos-provedores--28122026).
 
 ## Escolha visual e teste
 
