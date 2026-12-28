@@ -4,6 +4,8 @@ from pathlib import Path
 import sys
 import subprocess
 import time
+import threading
+from urllib.parse import quote
 
 import cairo
 import gi
@@ -17,13 +19,31 @@ except ImportError:
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 gi.require_version('WebKit2', '4.1')
-from gi.repository import Gdk, GLib, Gtk, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
 ROOT = Path(__file__).resolve().parent
 
 
 sys.path.insert(0, str(ROOT))
-from companion import Link, DRAFT, private_address
+from companion import Link, DRAFT, check_action, private_address
+
+
+APPS = {'editor': ('Editor de texto', 'org.gnome.TextEditor.desktop'),
+        'calculator': ('Calculadora', 'org.gnome.Calculator.desktop'),
+        'notes': ('Gnote', 'org.gnome.Gnote.desktop')}
+
+
+def session_unlocked():
+    try:
+        proxy = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SESSION,
+            Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES,
+            None, 'org.gnome.ScreenSaver', '/org/gnome/ScreenSaver',
+            'org.gnome.ScreenSaver', None)
+        result = proxy.call_sync('GetActive', None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
+        return result.unpack() == (False,)
+    except GLib.Error:
+        return False
 
 
 def addresses():
@@ -47,6 +67,8 @@ def button(row, title, action):
 class Companion:
     def __init__(self, link=None):
         self.link = link or Link(Path.home()/'.local/share/sagi/desktop', desktop=True)
+        self.link.launch = self.launch
+        self.launch_error = ''
         self.window = Gtk.Window(title='Sagi ↗')
         self.window.set_decorated(False)
         self.window.set_resizable(False)
@@ -126,7 +148,7 @@ class Companion:
         self.accept = button(self.pairing, 'Códigos iguais', self.accept_pair)
         self.stop = button(self.pairing, 'Desconectar', self.link.stop)
         self.forget = button(self.pairing, 'Esquecer', lambda: self.link.stop(forget=True))
-        self.box.add(Gtk.Label(label='Sem acesso a tela, arquivos, teclado, mouse ou microfone.',
+        self.box.add(Gtk.Label(label='Sem leitura de arquivos, tela, teclado, mouse ou microfone. Abrir aplicativo ou enviar busca exige aprovação única neste notebook.',
                                xalign=0, wrap=True, max_width_chars=46))
         self.permission = Gtk.Label(xalign=0, wrap=True, max_width_chars=46)
         self.box.add(self.permission)
@@ -138,9 +160,12 @@ class Companion:
         self.last_state = self.last_pose = self.last_demo = None
         self.last_render = None
         self.displayed_code = ''
+        self.displayed_request_id = ''
+        self.last_request_id = ''
         self.error = ''
         self.panel.connect('key-press-event', self.key_pressed)
         self.panel.connect('focus-out-event', self.interrupt)
+        self.window.connect('key-press-event', self.key_pressed)
         self.refresh_id = GLib.timeout_add(250, self.refresh)
 
     def key_pressed(self, widget, event):
@@ -150,8 +175,17 @@ class Companion:
         return False
 
     def interrupt(self, *_):
-        if self.link.snapshot()['demo'] == 'running':
-            self.decide('stop')
+        data = self.link.snapshot()
+        if data['demo'] in ('pending', 'running'):
+            try:
+                self.link.decide('deny' if data['demo'] == 'pending' else 'stop',
+                                 request_id=data['request_id'])
+            except ValueError:
+                pass
+        self.permission.set_text('')
+        self.displayed_request_id = ''
+        self.last_render = None
+        self.refresh()
         return False
 
     def start_link(self):
@@ -171,16 +205,63 @@ class Companion:
             self.error = 'Código expirado. Tente novamente.'
         self.refresh()
 
-    def decide(self, action):
+    def launch(self, tool, query):
+        self.launch_error = ''
+        if threading.current_thread() is not threading.main_thread():
+            self.launch_error = 'Lançamento recusado fora da janela GTK.'
+            return False
         try:
-            self.link.decide(action)
+            check_action(tool, query)
+            if tool in ('browser', 'search'):
+                self.launch_error = 'Navegador indisponível ou falha ao encaminhar solicitação.'
+                uri = 'https://duckduckgo.com/'
+                if tool == 'search':
+                    uri += '?q=' + quote(query, safe='')
+                dispatched = Gio.AppInfo.launch_default_for_uri(uri, None)
+            elif tool in APPS:
+                name, identifier = APPS[tool]
+                self.launch_error = f'Aplicativo {name} ({identifier}) indisponível ou falha ao iniciar.'
+                application = Gio.DesktopAppInfo.new(identifier)
+                if application is None:
+                    return False
+                dispatched = application.launch([], None)
+            else:
+                self.launch_error = 'Ação indisponível.'
+                return False
+            if dispatched:
+                self.launch_error = ''
+            return bool(dispatched)
+        except (GLib.Error, ValueError):
+            if not self.launch_error:
+                self.launch_error = 'Ação inválida; lançamento recusado.'
+            return False
+
+    def decide(self, action):
+        identifier = (self.link.snapshot()['request_id'] if action == 'stop'
+                      else self.displayed_request_id)
+        if not identifier:
+            return
+        if action == 'allow' and (not self.panel.is_active() or not session_unlocked()):
+            action = 'deny'
+        self.permission.set_text('')
+        self.displayed_request_id = ''
+        try:
+            self.link.decide(action, request_id=identifier)
         except ValueError:
             pass
+        self.last_render = None
         self.refresh()
 
     def refresh(self):
         data = self.link.snapshot()
         state, demo, pose = data['state'], data['demo'], data['pose']
+        identifier = data['request_id']
+        if demo != 'pending' and self.displayed_request_id:
+            self.displayed_request_id = ''
+            self.permission.set_text('')
+        elif identifier != self.last_request_id:
+            self.launch_error = ''
+        self.allow.set_sensitive(self.panel.is_active())
         active = state != 'disconnected'
         paired = data['paired']
         connected = state == 'connected'
@@ -197,13 +278,14 @@ class Companion:
         if pose != self.last_pose:
             self.pose(pose)
             self.last_pose = pose
-        if comparing or (demo == 'pending' and demo != self.last_demo):
+        if comparing or (demo == 'pending' and identifier != self.last_request_id):
             if not self.panel.is_visible():
                 self.panel.show_all()
         self.last_demo = demo
+        self.last_request_id = identifier
         if not self.panel.is_visible():
             return True
-        render = (state, demo, data['confirmed'], data['code'], paired, self.error, pose)
+        render = (state, demo, identifier, data['confirmed'], data['code'], paired, self.error, pose, self.launch_error)
         if render == self.last_render and demo != 'running':
             return True
         self.last_render = render
@@ -212,7 +294,7 @@ class Companion:
             note = 'Confira no tablet: '+data['code']+'\n'
             note += 'Aguardando o tablet.' if data['confirmed'] else 'Se não coincidir, recuse. Expira em 90 s.'
         elif connected:
-            note = 'Tablet Sagi conectado · somente presença visual'
+            note = 'Tablet Sagi conectado · ações somente com aprovação única no notebook'
             if pose == 'listening':
                 note += '\nEscuta no tablet, não neste notebook.'
         elif active:
@@ -232,9 +314,31 @@ class Companion:
         self.deny_demo.set_visible(demo == 'pending')
         self.cancel.set_visible(demo == 'running')
         self.actions.set_visible(demo in ('pending','running'))
-        description = {'pending': f'Tablet Sagi pede escrever nesta janela do notebook, uma vez (30 s):\n“{DRAFT}”',
-                       'stopped': 'Interrompido no notebook.', 'done': 'Rascunho de teste: '+DRAFT,
-                       'expired': 'Solicitação expirada.', 'denied': 'Permissão recusada.'}.get(demo, '')
+        description = {'stopped': 'Interrompido no notebook.', 'done': 'Rascunho de teste: '+DRAFT,
+                       'expired': 'Solicitação expirada.', 'denied': 'Permissão recusada.',
+                       'dispatched': 'Solicitação encaminhada ao aplicativo. Não confirma carregamento nem resultado de pesquisa.',
+                       'failed': self.launch_error or 'Falha ao encaminhar solicitação; aplicativo indisponível ou conexão encerrada.'}.get(demo, '')
+        if demo == 'pending':
+            self.displayed_request_id = identifier
+            tool = data['tool']
+            if tool == 'draft':
+                effect = f'Escrever somente nesta janela do notebook:\n“{DRAFT}”'
+            elif tool == 'browser':
+                effect = 'Abrir o navegador padrão do notebook em https://duckduckgo.com/.'
+            elif tool == 'search':
+                query = data['query']
+                effect = ('Enviar ao DuckDuckGo no navegador padrão do notebook.\n'
+                          f'Termo exato: “{query}”\n'
+                          'Destino: https://duckduckgo.com/?q=' + quote(query, safe=''))
+            elif tool in APPS:
+                name, desktop_id = APPS[tool]
+                effect = f'Abrir somente {name} ({desktop_id}) no notebook, sem selecionar documento.'
+                if tool == 'notes':
+                    effect += '\nNão lê notas nem substitui Gnote por editor.'
+            else:
+                effect = 'Ação indisponível; recuse este pedido.'
+                self.allow.set_sensitive(False)
+            description = f'Tablet Sagi pede uma vez (30 s). Pedido: {identifier}\n{effect}'
         if demo == 'running':
             n = int(len(DRAFT)*(time.monotonic()-data['started'])/6)
             description = 'Demonstração ativa · Esc para parar\n'+DRAFT[:n]
@@ -314,6 +418,7 @@ class Companion:
         return True
 
     def quit(self, *_):
+        self.interrupt()
         GLib.source_remove(self.refresh_id)
         self.link.close()
         self.panel.destroy()
