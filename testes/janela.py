@@ -294,8 +294,14 @@ def main():
                         event.keyval = Gdk.KEY_Escape
                         app.panel.emit('key-press-event', event)
                     elif cancel == 'focus':
-                        app.window.present()
+                        # O compositor não garante a troca de foco por present().
+                        event = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
+                        event.in_ = False
+                        app.panel.emit('focus-out-event', event)
                         wait(lambda: notebook.snapshot()['demo'] == 'denied')
+                        # Restaura o estado GTK após a perda de foco sintética.
+                        event.in_ = True
+                        app.panel.emit('focus-in-event', event)
                     elif cancel == 'close':
                         app.panel.emit('delete-event', Gdk.Event.new(Gdk.EventType.DELETE))
                     elif cancel in ('locked', 'unavailable', 'unknown'):
