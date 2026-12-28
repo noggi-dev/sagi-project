@@ -230,7 +230,9 @@ class Assistant(unittest.TestCase):
             self.request('/tools',dict(approval,ticket=proposal['ticket']),409)
         proposal=self.request('/tools',action)
         approved=dict(approval,ticket=proposal['ticket'])
-        self.assertIn('exemplo.txt',self.request('/tools',approved)['result'])
+        result=self.request('/tools',approved)
+        self.assertIn('exemplo.txt',result['result'])
+        self.assertEqual(set(result),{'result'})
         self.request('/tools',approved,409)
         rows=self.request('/memory',{'action':'export'})['items']
         self.assertEqual([i['result'] for i in rows],['executada','expirada','recusada'])
@@ -257,6 +259,59 @@ class Assistant(unittest.TestCase):
         peer.channel=object()
         self.request('/tools',{'action':'allow','ticket':offer['ticket']},409)
         peer.demo.assert_not_called()
+
+    def test_expired_search_preview_clears_without_request_and_preserves_newer_ticket(self):
+        peer = Mock(lock=threading.RLock())
+        peer.snapshot.return_value = {'state':'connected'}
+        self.api.link = peer
+        self.request('/memory', {'action':'logging', 'enabled':True})
+        query = 'termo sintético expirado'
+        body = {'action':'propose', 'tool':'search', 'query':query}
+        self.request('/tools', body)
+        first = self.api.pending_tool
+        self.request('/tools', body)
+        latest = self.api.pending_tool
+        self.api.shutdown()
+        self.api.pending_tool = first
+        with patch.object(sagi, 'elapsed_clock', return_value=first[2]), patch.object(
+                sagi, 'scheduled_sample') as sample:
+            with self.api.gate:
+                self.api.service_actions()
+                self.assertIs(self.api.pending_tool, first)
+            def replace_ticket(blocking):
+                self.assertFalse(blocking)
+                self.api.pending_tool = latest
+                return True
+            with patch.object(self.api, 'gate') as gate:
+                gate.acquire.side_effect = replace_ticket
+                self.api.service_actions()
+                gate.release.assert_called_once_with()
+            self.assertIs(self.api.pending_tool, latest)
+            sample.assert_not_called()
+        with patch.object(sagi, 'elapsed_clock', return_value=latest[2]-.001):
+            self.api.service_actions()
+            self.assertIs(self.api.pending_tool, latest)
+        with patch.object(sagi, 'elapsed_clock', return_value=latest[2]):
+            self.api.service_actions()
+            self.api.service_actions()
+        self.assertIsNone(self.api.pending_tool)
+        rows = self.api.memory.request({'action':'export'}, [])['items']
+        self.assertEqual([row['result'] for row in rows], ['expirada'])
+        for value in (query, first[0], latest[0]):
+            self.assertNotIn(value, json.dumps(rows))
+            self.assertNotIn(value.encode(), self.api.memory.path.read_bytes())
+        peer.demo.assert_not_called()
+
+    def test_notebook_preview_expires_without_local_state_or_metrics(self):
+        peer = Mock()
+        with sagi.server(sagi.Provider('offline'), 0, link=peer) as api:
+            api.pending_tool = ('ticket', 'search', 10, object(), 'termo sintético expirado')
+            with patch.object(sagi, 'elapsed_clock', return_value=10), patch.object(
+                    sagi, 'scheduled_sample') as sample:
+                api.service_actions()
+                self.assertIsNone(api.pending_tool)
+                sample.assert_not_called()
+            peer.demo.assert_not_called()
 
 
 class NotebookTools(unittest.TestCase):
@@ -308,8 +363,9 @@ class NotebookTools(unittest.TestCase):
     def test_notebook_explicit_approval_and_results_all_tools(self):
         self.connect()
         self.request('/memory', {'action':'logging', 'enabled':True})
+        identifiers = set()
         with patch.object(sagi, 'invoke') as model:
-            for tool in self.tools:
+            for tool in (*self.tools, 'search'):
                 with self.subTest(tool=tool):
                     offer = self.propose(tool)
                     self.assertEqual(offer['device'], 'notebook')
@@ -321,9 +377,16 @@ class NotebookTools(unittest.TestCase):
                         self.assertIn('Gnote', offer['scope'])
                         self.assertIn('sem ler', offer['scope'])
                     self.pc.launch.assert_not_called()
+                    identifiers.add(offer['ticket'])
                     approval = {'action':'allow', 'ticket':offer['ticket']}
+                    previous_id = self.request('/device')['request_id']
                     result = self.request('/tools', approval)
                     self.assertIn('Aguarde autorização', result['result'])
+                    self.assertRegex(result['request_id'], r'^[a-f0-9]{32}$')
+                    self.assertEqual(result['request_id'], self.request('/device')['request_id'])
+                    self.assertNotEqual(result['request_id'], previous_id)
+                    self.assertNotIn(result['request_id'], identifiers)
+                    identifiers.add(result['request_id'])
                     self.request('/tools', approval, 409)
                     self.wait(lambda: self.pc.snapshot()['demo'] == 'pending')
                     preview = self.pc.snapshot()
@@ -344,6 +407,11 @@ class NotebookTools(unittest.TestCase):
             model.assert_not_called()
         rows = self.request('/memory', {'action':'export'})['items']
         self.assertNotIn(self.query, json.dumps(rows))
+        stored = self.api.memory.path.read_bytes()
+        self.assertNotIn(self.query.encode(), stored)
+        for identifier in identifiers:
+            self.assertNotIn(identifier, json.dumps(rows))
+            self.assertNotIn(identifier.encode(), stored)
         self.assertFalse(any('http' in row['text'] for row in rows))
         for name in ('Navegador', 'Busca web', 'Editor', 'Calculadora', 'Gnote', 'Rascunho'):
             self.assertTrue(any(name in row['text'] for row in rows), name)
@@ -376,7 +444,8 @@ class NotebookTools(unittest.TestCase):
         with self.api.gate:
             self.request('/tools', {'action':'allow', 'ticket':second['ticket']}, 409)
         self.request('/tools', {'action':'allow', 'ticket':second['ticket'], 'query':self.query}, 400)
-        self.request('/tools', {'action':'deny', 'ticket':second['ticket']})
+        denied = self.request('/tools', {'action':'deny', 'ticket':second['ticket']})
+        self.assertEqual(set(denied), {'result'})
         self.request('/tools', {'action':'allow', 'ticket':second['ticket']}, 409)
         offer = self.propose('search')
         with patch.object(sagi, 'elapsed_clock', return_value=10**12):
@@ -455,6 +524,7 @@ class NotebookTools(unittest.TestCase):
             self.request('/tools', {'action':'allow', 'ticket':offer['ticket']}, 409)
             dispatch.assert_called_once()
         self.assertNotIn(self.query, json.dumps(result))
+        self.assertNotIn('request_id', result)
         self.assertIn('não confirmado', result['error'])
         self.assertNotIn('Nenhuma ação', result['error'])
         self.assertNotIn('nada aconteceu', result['error'].lower())

@@ -414,6 +414,7 @@ class Handler(BaseHTTPRequestHandler):
         _,tool,deadline,channel,query = request
         device,scope = TOOLS[tool]
         outcome = 'falhou'
+        request_id = None
         try:
             if elapsed_clock()>=deadline:
                 outcome = 'expirada'
@@ -432,6 +433,7 @@ class Handler(BaseHTTPRequestHandler):
                         api.link.demo()
                     else:
                         api.link.demo(tool, query)
+                    request_id = api.link.snapshot()['request_id']
                 outcome = 'solicitada'
                 result = 'Pedido enviado. Aguarde autorização na janela do notebook.'
             else:
@@ -447,7 +449,10 @@ class Handler(BaseHTTPRequestHandler):
             api.memory.record(device,scope,outcome)
         if outcome in ('expirada','falhou'):
             return self.send_data(409,{'error':result})
-        self.send_data(200,{'result':result})
+        response = {'result':result}
+        if request_id is not None:
+            response['request_id'] = request_id
+        self.send_data(200,response)
 
     def profiles(self, body):
         api = self.server
@@ -667,7 +672,16 @@ def scheduled_sample(http):
 class LocalMetricsHTTPServer(ThreadingHTTPServer):
     def service_actions(self):
         now = elapsed_clock()
-        if now >= self.metrics_next:
+        request = self.pending_tool
+        if request and now >= request[2] and self.gate.acquire(False):
+            try:
+                if self.pending_tool is request:
+                    self.pending_tool = None
+                    if self.memory:
+                        self.memory.record(*TOOLS[request[1]], 'expirada')
+            finally:
+                self.gate.release()
+        if self.startup_count is not None and now >= self.metrics_next:
             scheduled_sample(self)
             self.metrics_next = now + 300
 
@@ -704,7 +718,7 @@ def increment_startup(path):
 
 def server(provider, port=8765, estado_local=None, link=None):
     template = (ROOT/'index.html').read_text(encoding='utf-8')
-    server_type = LocalMetricsHTTPServer if estado_local else ThreadingHTTPServer
+    server_type = LocalMetricsHTTPServer if estado_local or link else ThreadingHTTPServer
     http = server_type(('127.0.0.1', port), Handler)
     try:
         http.startup_count = increment_startup(estado_local) if estado_local else None
