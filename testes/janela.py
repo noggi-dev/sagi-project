@@ -81,17 +81,47 @@ def gio_child(root):
     print('OK: GIO real, navegador fictício e três aplicativos fictícios; XDG isolado')
 
 
+def check_session():
+    state = desktop.session_state()
+    print('Consulta GNOME real (sem mock):', state)
+    assert state in ('unlocked', 'locked', 'unavailable')
+    proxy = Mock()
+    with patch.object(Gio.DBusProxy, 'new_for_bus_sync', return_value=proxy) as factory:
+        for active, expected in ((False, 'unlocked'), (True, 'locked')):
+            proxy.call_sync.return_value = GLib.Variant('(b)', (active,))
+            assert desktop.session_state() == expected
+            assert desktop.session_unlocked() is (not active)
+        factory.assert_called_with(
+            Gio.BusType.SESSION,
+            Gio.DBusProxyFlags.DO_NOT_AUTO_START | Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES,
+            None, 'org.gnome.ScreenSaver', '/org/gnome/ScreenSaver',
+            'org.gnome.ScreenSaver', None)
+        proxy.call_sync.assert_called_with('GetActive', None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
+        for invalid in (None, GLib.Variant('(s)', ('false',)), GLib.Variant('(i)', (0,)),
+                        GLib.Variant('()', ()), GLib.Variant('(bb)', (False, False))):
+            proxy.call_sync.return_value = invalid
+            assert desktop.session_state() == 'unavailable'
+            assert desktop.session_unlocked() is False
+        proxy.call_sync.side_effect = GLib.Error('serviço indisponível')
+        assert desktop.session_state() == 'unavailable'
+        assert desktop.session_unlocked() is False
+    with patch.object(Gio.DBusProxy, 'new_for_bus_sync', side_effect=GLib.Error('sem acesso')):
+        assert desktop.session_state() == 'unavailable'
+        assert desktop.session_unlocked() is False
+
+
 def main():
+    check_session()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         real_gio(root/'gio')
-        session_probe = desktop.session_unlocked
+        session_probe = desktop.session_state
         notebook = Link(root/'pc', desktop=True, port=0)
         tablet = None
         app = None
         with patch.object(Gio.AppInfo, 'launch_default_for_uri', return_value=True) as browser, \
                 patch.object(Gio.DesktopAppInfo, 'new') as application, \
-                patch.object(desktop, 'session_unlocked', return_value=True) as unlocked:
+                patch.object(desktop, 'session_state', return_value='unlocked') as session:
             application.return_value.launch.return_value = True
             try:
                 app = Companion(notebook)
@@ -133,7 +163,7 @@ def main():
                     wait(lambda: notebook.snapshot()['demo'] == 'pending'
                          and app.displayed_request_id == notebook.snapshot()['request_id'])
                     identifier = notebook.snapshot()['request_id']
-                    assert identifier in app.permission.get_text()
+                    assert identifier not in app.permission.get_text()
                     assert 'query' not in tablet.snapshot()
                     return identifier
 
@@ -157,7 +187,9 @@ def main():
                           'https://duckduckgo.com/?q=a%C3%A7%C3%A3o%20%26%20teste%20%2F%20%2B%20%3F')]
                 for tool, query, uri in cases:
                     identifier = propose(tool, query)
-                    assert uri in app.permission.get_text()
+                    assert 'https://duckduckgo.com/' in app.permission.get_text()
+                    assert '?q=' not in app.permission.get_text()
+                    assert '%20' not in app.permission.get_text()
                     if query:
                         assert f'Termo exato: “{query}”' in app.permission.get_text()
                     calls = browser.call_count
@@ -172,9 +204,34 @@ def main():
                     assert 'Não confirma carregamento' in app.permission.get_text()
                     assert not query or query not in app.permission.get_text()
 
+                for query in ('a'*160, 'é'*160):
+                    propose('search', query)
+                    wait(lambda: app.permission.get_layout().get_line_count() > 4
+                         and app.permission.get_layout().get_pixel_extents()[1].height
+                         <= app.permission.get_allocated_height())
+                    assert f'Termo exato: “{query}”' in app.permission.get_text()
+                    assert '?q=' not in app.permission.get_text()
+                    area = app.permission.get_allocation()
+                    _, text_area = app.permission.get_layout().get_pixel_extents()
+                    assert text_area.width <= area.width and text_area.height <= area.height
+                    panel_width = app.panel.get_allocated_width()
+                    panel_height = app.panel.get_allocated_height()
+                    monitor = app.panel.get_display().get_monitor_at_window(app.panel.get_window())
+                    workarea = monitor.get_workarea()
+                    assert panel_width <= workarea.width and panel_height <= workarea.height
+                    for control in (app.allow, app.deny_demo):
+                        assert control.get_mapped()
+                        x, y = control.translate_coordinates(app.panel, 0, 0)
+                        bounds = control.get_allocation()
+                        assert 0 <= x and x + bounds.width <= panel_width, (x, bounds.width, panel_width)
+                        assert 0 <= y and y + bounds.height <= panel_height, (y, bounds.height, panel_height)
+                    app.deny_demo.clicked()
+                    settled('denied')
+
                 for tool, (name, identifier) in desktop.APPS.items():
                     propose(tool)
-                    assert identifier in app.permission.get_text()
+                    assert identifier not in app.permission.get_text()
+                    assert name in app.permission.get_text()
                     if tool == 'notes':
                         assert 'Não lê notas nem substitui Gnote' in app.permission.get_text()
                     app.allow.clicked()
@@ -194,7 +251,8 @@ def main():
                     propose('notes')
                     app.allow.clicked()
                     settled('failed')
-                    assert 'org.gnome.Gnote.desktop' in app.permission.get_text()
+                    assert 'Gnote' in app.permission.get_text()
+                    assert '.desktop' not in app.permission.get_text()
                     assert 'indisponível' in app.permission.get_text()
                     assert browser.call_count == before
                 for failure in (False, GLib.Error('erro sintético')):
@@ -207,8 +265,27 @@ def main():
                 browser.side_effect = None
                 browser.return_value = True
 
+                propose('search', 'consulta real sintética')
+                real_calls = browser.call_count
+                observed = []
+                def probe():
+                    state = session_probe()
+                    observed.append(state)
+                    return state
+                session.side_effect = probe
+                try:
+                    app.allow.clicked()
+                finally:
+                    session.side_effect = None
+                assert len(observed) == 1
+                settled('dispatched' if observed[0] == 'unlocked' else 'denied')
+                assert browser.call_count == real_calls + (observed[0] == 'unlocked')
+                if observed[0] == 'unavailable':
+                    assert 'Consulta à sessão GNOME indisponível' in app.permission.get_text()
+                print('Aprovação com consulta GNOME real e lançador sintético:', observed[0])
+
                 before = browser.call_count
-                for cancel in ('deny', 'escape', 'focus', 'close', 'locked', 'unfocused'):
+                for cancel in ('deny', 'escape', 'focus', 'close', 'locked', 'unavailable', 'unknown', 'unfocused'):
                     propose('search', 'termo privado sintético')
                     if cancel == 'deny':
                         app.deny_demo.clicked()
@@ -221,15 +298,20 @@ def main():
                         wait(lambda: notebook.snapshot()['demo'] == 'denied')
                     elif cancel == 'close':
                         app.panel.emit('delete-event', Gdk.Event.new(Gdk.EventType.DELETE))
-                    elif cancel == 'locked':
-                        unlocked.return_value = False
+                    elif cancel in ('locked', 'unavailable', 'unknown'):
+                        session.return_value = cancel
                         app.allow.clicked()
-                        unlocked.return_value = True
+                        session.return_value = 'unlocked'
                     else:
                         with patch.object(app.panel, 'is_active', return_value=False):
                             app.allow.clicked()
                     settled('denied')
                     assert 'termo privado sintético' not in app.permission.get_text()
+                    if cancel == 'locked':
+                        assert 'Sessão GNOME bloqueada' in app.permission.get_text()
+                    elif cancel in ('unavailable', 'unknown'):
+                        assert 'Consulta à sessão GNOME indisponível' in app.permission.get_text()
+                        assert 'bloqueada' not in app.permission.get_text()
                 assert browser.call_count == before
 
                 old = propose('search', 'expirado sintético')
@@ -272,14 +354,6 @@ def main():
                 assert result == [False]
                 assert browser.call_count == before
 
-                proxy = Mock()
-                with patch.object(Gio.DBusProxy, 'new_for_bus_sync', return_value=proxy):
-                    for active in (False, True):
-                        proxy.call_sync.return_value = GLib.Variant('(b)', (active,))
-                        assert session_probe() is (not active)
-                    proxy.call_sync.side_effect = GLib.Error('serviço indisponível')
-                    assert not session_probe()
-
                 app.forget.clicked()
                 assert not notebook.snapshot()['paired']
                 tablet.stop(forget=True)
@@ -308,7 +382,7 @@ def main():
                     app.quit()
                 else:
                     notebook.close()
-    print('OK: GTK, avatar, TLS, consentimento único, termos, erros, foco, Esc, fechamento e reconexão')
+    print('OK: GTK, avatar, TLS, consentimento único, termo de 160 caracteres, botões sem corte, erros, foco, Esc, fechamento e reconexão')
 
 
 if __name__ == '__main__':

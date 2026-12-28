@@ -19,7 +19,7 @@ except ImportError:
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 gi.require_version('WebKit2', '4.1')
-from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2
 
 ROOT = Path(__file__).resolve().parent
 
@@ -33,7 +33,8 @@ APPS = {'editor': ('Editor de texto', 'org.gnome.TextEditor.desktop'),
         'notes': ('Gnote', 'org.gnome.Gnote.desktop')}
 
 
-def session_unlocked():
+def session_state():
+    # GNOME: data/dbus-interfaces/org.gnome.ScreenSaver.xml; GetActive() -> (b).
     try:
         proxy = Gio.DBusProxy.new_for_bus_sync(
             Gio.BusType.SESSION,
@@ -41,9 +42,18 @@ def session_unlocked():
             None, 'org.gnome.ScreenSaver', '/org/gnome/ScreenSaver',
             'org.gnome.ScreenSaver', None)
         result = proxy.call_sync('GetActive', None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
-        return result.unpack() == (False,)
+        if not isinstance(result, GLib.Variant) or result.get_type_string() != '(b)':
+            return 'unavailable'
+        active, = result.unpack()
+        if type(active) is not bool:
+            return 'unavailable'
+        return 'locked' if active else 'unlocked'
     except GLib.Error:
-        return False
+        return 'unavailable'
+
+
+def session_unlocked():
+    return session_state() == 'unlocked'
 
 
 def addresses():
@@ -151,6 +161,7 @@ class Companion:
         self.box.add(Gtk.Label(label='Sem leitura de arquivos, tela, teclado, mouse ou microfone. Abrir aplicativo ou enviar busca exige aprovação única neste notebook.',
                                xalign=0, wrap=True, max_width_chars=46))
         self.permission = Gtk.Label(xalign=0, wrap=True, max_width_chars=46)
+        self.permission.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.box.add(self.permission)
         self.actions = Gtk.Box(spacing=6)
         self.box.add(self.actions)
@@ -163,6 +174,7 @@ class Companion:
         self.displayed_request_id = ''
         self.last_request_id = ''
         self.error = ''
+        self.approval_error = ''
         self.panel.connect('key-press-event', self.key_pressed)
         self.panel.connect('focus-out-event', self.interrupt)
         self.window.connect('key-press-event', self.key_pressed)
@@ -220,7 +232,7 @@ class Companion:
                 dispatched = Gio.AppInfo.launch_default_for_uri(uri, None)
             elif tool in APPS:
                 name, identifier = APPS[tool]
-                self.launch_error = f'Aplicativo {name} ({identifier}) indisponível ou falha ao iniciar.'
+                self.launch_error = f'Aplicativo {name} indisponível ou falha ao iniciar.'
                 application = Gio.DesktopAppInfo.new(identifier)
                 if application is None:
                     return False
@@ -241,8 +253,19 @@ class Companion:
                       else self.displayed_request_id)
         if not identifier:
             return
-        if action == 'allow' and (not self.panel.is_active() or not session_unlocked()):
-            action = 'deny'
+        self.approval_error = ''
+        if action == 'allow':
+            if not self.panel.is_active():
+                self.approval_error = 'Painel sem foco. Permissão recusada.'
+            else:
+                state = session_state()
+                if state == 'locked':
+                    self.approval_error = 'Sessão GNOME bloqueada. Permissão recusada.'
+                elif state != 'unlocked':
+                    self.approval_error = ('Consulta à sessão GNOME indisponível. Permissão recusada; '
+                                           'confira o acesso à sessão local.')
+            if self.approval_error:
+                action = 'deny'
         self.permission.set_text('')
         self.displayed_request_id = ''
         try:
@@ -261,6 +284,7 @@ class Companion:
             self.permission.set_text('')
         elif identifier != self.last_request_id:
             self.launch_error = ''
+            self.approval_error = ''
         self.allow.set_sensitive(self.panel.is_active())
         active = state != 'disconnected'
         paired = data['paired']
@@ -285,7 +309,7 @@ class Companion:
         self.last_request_id = identifier
         if not self.panel.is_visible():
             return True
-        render = (state, demo, identifier, data['confirmed'], data['code'], paired, self.error, pose, self.launch_error)
+        render = (state, demo, identifier, data['confirmed'], data['code'], paired, self.error, pose, self.launch_error, self.approval_error)
         if render == self.last_render and demo != 'running':
             return True
         self.last_render = render
@@ -315,7 +339,7 @@ class Companion:
         self.cancel.set_visible(demo == 'running')
         self.actions.set_visible(demo in ('pending','running'))
         description = {'stopped': 'Interrompido no notebook.', 'done': 'Rascunho de teste: '+DRAFT,
-                       'expired': 'Solicitação expirada.', 'denied': 'Permissão recusada.',
+                       'expired': 'Solicitação expirada.', 'denied': self.approval_error or 'Permissão recusada.',
                        'dispatched': 'Solicitação encaminhada ao aplicativo. Não confirma carregamento nem resultado de pesquisa.',
                        'failed': self.launch_error or 'Falha ao encaminhar solicitação; aplicativo indisponível ou conexão encerrada.'}.get(demo, '')
         if demo == 'pending':
@@ -329,16 +353,16 @@ class Companion:
                 query = data['query']
                 effect = ('Enviar ao DuckDuckGo no navegador padrão do notebook.\n'
                           f'Termo exato: “{query}”\n'
-                          'Destino: https://duckduckgo.com/?q=' + quote(query, safe=''))
+                          'Destino: https://duckduckgo.com/')
             elif tool in APPS:
-                name, desktop_id = APPS[tool]
-                effect = f'Abrir somente {name} ({desktop_id}) no notebook, sem selecionar documento.'
+                name = APPS[tool][0]
+                effect = f'Abrir somente {name} no notebook, sem selecionar documento.'
                 if tool == 'notes':
                     effect += '\nNão lê notas nem substitui Gnote por editor.'
             else:
                 effect = 'Ação indisponível; recuse este pedido.'
                 self.allow.set_sensitive(False)
-            description = f'Tablet Sagi pede uma vez (30 s). Pedido: {identifier}\n{effect}'
+            description = f'Tablet Sagi pede uma vez (30 s).\n{effect}'
         if demo == 'running':
             n = int(len(DRAFT)*(time.monotonic()-data['started'])/6)
             description = 'Demonstração ativa · Esc para parar\n'+DRAFT[:n]
